@@ -1,184 +1,480 @@
-<!-- header -->
-<header>
-  <h1>Sudoku CSP</h1>
-  <nav class="mode-tabs">
-    <button [class.active]="mode() === 'preset'" (click)="setMode('preset')">Mode 1 — Preset</button>
-    <button [class.active]="mode() === 'custom'" (click)="setMode('custom')">Mode 2 — Custom</button>
-  </nav>
-</header>
-
-<!-- toolbar -->
-<section class="toolbar">
-  <div class="toolbar-inner">
-
-    @if (mode() === 'preset') {
-      <div class="toolbar-row">
-        <label class="field-label">
-          Difficulty
-          <select [ngModel]="difficulty()" (ngModelChange)="difficulty.set($event)">
-            @for (d of difficulties; track d) {
-              <option [value]="d">{{ d }}</option>
-            }
-          </select>
-        </label>
-        <button (click)="generate()" [disabled]="loading()">Generate</button>
-        <button class="btn-secondary" (click)="loadPreset()" [disabled]="loading()">Load preset</button>
+<header class="top-nav">
+  <div class="nav-inner">
+    <div class="brand" (click)="setMode('play')">
+      <div class="brand-icon" aria-hidden="true">
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
       </div>
-    }
-
-    @if (mode() === 'custom') {
-      <p class="hint">Type a digit in any cell. Conflicts are flagged as you type.</p>
-    }
-
-    <div class="toolbar-row">
-      <button (click)="runAC3()" [disabled]="loading() || ac3Status() === 'loading' || hasAnyConflict()">
-        Run AC-3
-      </button>
-      <button class="btn-secondary" (click)="solve()" [disabled]="loading() || hasAnyConflict()">Solve</button>
-      @if (solution()) {
-        <button class="btn-ghost" (click)="clearSolution()">Clear solution</button>
-      }
+      <span class="brand-name">Sudoku<span class="brand-dot">.com</span></span>
+      <span class="brand-badge">CSP AI</span>
     </div>
 
-    @if (statusMsg()) {
-      <p class="status-line" [class.is-error]="statusIsError()">{{ statusMsg() }}</p>
-    }
+    <nav class="nav-tabs" aria-label="Application Modes">
+      <button
+        type="button"
+        class="nav-tab"
+        [class.active]="mode() === 'play'"
+        (click)="setMode('play')"
+      >
+        Play &amp; AI Solve
+      </button>
+      <button
+        type="button"
+        class="nav-tab"
+        [class.active]="mode() === 'custom'"
+        (click)="setMode('custom')"
+      >
+        Custom Board
+      </button>
+      <button
+        type="button"
+        class="nav-tab"
+        [class.active]="mode() === 'benchmark'"
+        (click)="setMode('benchmark')"
+      >
+        Benchmarks
+      </button>
+    </nav>
 
-  </div>
-</section>
-
-<!-- page body -->
-<div class="page-body">
-
-  <!-- board -->
-  <div class="board-wrap">
-    <table class="board">
-      @for (row of range9; track row) {
-        <tr [class.box-border-bottom]="boxBorderBottom(row)">
-          @for (col of range9; track col) {
-            <td
-              [class.is-given]="given()[row][col]"
-              [class.is-solved]="isSolvedCell(row, col)"
-              [class.is-xi]="isXi(row, col)"
-              [class.is-xj]="isXj(row, col)"
-              [class.is-conflict]="cellConflict()[row][col]"
-              [class.box-border-right]="boxBorderRight(col)"
-            >
-              <!-- base layer: given digit, or input for custom mode -->
-              @if (mode() === 'preset' || given()[row][col]) {
-                <span class="cell-num">{{ cellValue(row, col) || '' }}</span>
-              } @else {
-                <input
-                  type="text"
-                  inputmode="numeric"
-                  maxlength="1"
-                  [value]="cellValue(row, col) || ''"
-                  (input)="onCellInput(row, col, $event)"
-                  [attr.aria-label]="'Row ' + (row+1) + ' col ' + (col+1)"
-                />
-              }
-
-              <!-- AC-3 overlay: shown only while the player is active,
-                   never on top of the solution (which is cleared before AC-3 runs),
-                   and never on given cells (their domain is always a fixed singleton) -->
-              @if (ac3Status() !== 'idle' && !given()[row][col]) {
-                @if (isSingleton(row, col)) {
-                  <!-- domain reduced to one value: show the deduced digit -->
-                  <span class="cell-num ac3-deduced">{{ domainAt(row, col)[0] }}</span>
-                } @else if (domainForOverlay(row, col).length > 0) {
-                  <!-- still multiple candidates: show the mini candidate grid -->
-                  <div class="domain-grid">
-                    @for (v of domainForOverlay(row, col); track v) {
-                      <span [class.removed]="isRemovedInStep(row, col, v)">{{ v }}</span>
-                    }
-                  </div>
-                }
-              }
-            </td>
-          }
-        </tr>
-      }
-    </table>
-  </div>
-
-  <!-- AC-3 player panel -->
-  @if (ac3Status() !== 'idle') {
-    <aside class="ac3-panel">
-
-      <div class="panel-header">
-        <span class="panel-title">AC-3</span>
-        <span class="step-counter">{{ currentStepIdx() + 1 }} / {{ ac3Steps().length }}</span>
-      </div>
-
-      @if (ac3Msg()) {
-        <p class="ac3-msg">{{ ac3Msg() }}</p>
-      }
-
-      <div class="progress-track">
-        <div class="progress-fill" [style.width.%]="progressPct()"></div>
-      </div>
-
-      <div class="transport">
-        <button class="transport-btn" (click)="jumpToStart()">First</button>
-        <button class="transport-btn" (click)="stepBack()" [disabled]="currentStepIdx() < 0">Prev</button>
-        @if (!isPlaying()) {
-          <button class="transport-btn primary" (click)="play()" [disabled]="ac3Status() === 'done'">Play</button>
-        } @else {
-          <button class="transport-btn primary" (click)="pause()">Pause</button>
+    @if (mode() === 'play') {
+      <div class="diff-pills" aria-label="Difficulty">
+        @for (d of difficulties; track d) {
+          <button
+            type="button"
+            class="diff-pill"
+            [class.active]="difficulty() === d"
+            (click)="selectDifficulty(d)"
+          >
+            {{ d | titlecase }}
+          </button>
         }
-        <button class="transport-btn" (click)="stepForward()" [disabled]="ac3Status() === 'done'">Next</button>
-        <button class="transport-btn" (click)="jumpToEnd()">Last</button>
       </div>
+    }
+  </div>
+</header>
+<main class="main-wrap">
 
-      <div class="speed-row">
-        <span class="speed-label">Speed</span>
-        <input type="range" min="100" max="2000" step="100"
-          [ngModel]="playSpeed()" (ngModelChange)="onSpeedChange($event)" />
-        <span class="speed-value">{{ playSpeed() }}ms</span>
-      </div>
-
-      @if (currentStep(); as step) {
-        <div class="step-card">
-
-          <div class="step-arc">
-            <div class="arc-cell xi-cell">
-              <span class="arc-role">Xi</span>
-              <span class="arc-coord">row {{ step.xi[0] }}, col {{ step.xi[1] }}</span>
-            </div>
-            <div class="arc-direction">constrains</div>
-            <div class="arc-cell xj-cell">
-              <span class="arc-role">Xj</span>
-              <span class="arc-coord">row {{ step.xj[0] }}, col {{ step.xj[1] }}</span>
-            </div>
+  @if (mode() !== 'benchmark') {
+    @if (mode() === 'custom') {
+      <section class="custom-bar">
+        <div class="custom-bar-row">
+          <div class="custom-title-wrap">
+            <h2>Custom Board Input (Mode 2)</h2>
+            <p>Click any cell to type 1–9, or paste an 81-character puzzle string. Conflicts are flagged live.</p>
           </div>
-
-          <div class="step-facts">
-            @if (step.removed.length) {
-              <div class="fact removed-fact">
-                <span class="fact-label">Removed from Xi</span>
-                <span class="fact-values removed-values">{{ step.removed.join(', ') }}</span>
-              </div>
-            }
-            <div class="fact">
-              <span class="fact-label">Xi domain after</span>
-              <span class="fact-values">{{ step.xi_domain_after.join(', ') }}</span>
-            </div>
+          <div class="custom-import-group">
+            <input
+              type="text"
+              class="import-input"
+              placeholder="Paste 81 digits (0 or . for empty)..."
+              [ngModel]="importText()"
+              (ngModelChange)="importText.set($event)"
+            />
+            <button type="button" class="btn-outline" (click)="importPuzzle()">Import</button>
+            <button type="button" class="btn-outline" (click)="validateCustomSolvable()" [disabled]="loading()">
+              Check Solvable
+            </button>
+            <button type="button" class="btn-outline danger" (click)="clearCustomBoard()">Clear</button>
           </div>
-
-          @if (step.contradiction) {
-            <div class="contradiction-notice">Domain is now empty — contradiction.</div>
-          }
-
         </div>
-      } @else {
-        <p class="waiting-hint">Press Play or Next to begin.</p>
-      }
 
-      @if (ac3Status() === 'done') {
-        <div class="done-notice">AC-3 complete. All domains propagated.</div>
-      }
+        @if (solvabilityStatus() !== 'idle') {
+          <div
+            class="solvability-banner"
+            [class.is-ok]="solvabilityStatus() === 'valid_solvable'"
+            [class.is-err]="solvabilityStatus() !== 'valid_solvable'"
+          >
+            {{ solvabilityMsg() }}
+          </div>
+        }
+      </section>
+    }
+    <div class="game-layout">
+      <section class="board-column">
+        <div class="game-info-bar">
+          <div class="info-item">
+            <span class="info-label">{{ mode() === 'play' ? 'Difficulty:' : 'Mode:' }}</span>
+            <span class="info-val">
+              {{ mode() === 'play' ? (difficulty() | titlecase) : 'Custom Input' }}
+            </span>
+          </div>
 
-    </aside>
+          <div class="info-item">
+            @if (mode() === 'play') {
+              <span class="info-label">Mistakes:</span>
+              <span class="info-val" [class.has-mistakes]="mistakes() > 0">{{ mistakes() }}</span>
+            } @else {
+              <span class="info-label">Conflicts:</span>
+              <span class="info-val" [class.has-mistakes]="conflictCount() > 0">{{ conflictCount() }}</span>
+            }
+          </div>
+
+          @if (mode() === 'play') {
+            <div class="info-item timer-item">
+              <span class="info-val tabular">{{ formattedTime() }}</span>
+              <button
+                type="button"
+                class="pause-btn"
+                (click)="togglePause()"
+                [attr.aria-label]="paused() ? 'Resume game' : 'Pause game'"
+                title="{{ paused() ? 'Resume' : 'Pause' }}"
+              >
+                @if (paused()) {
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M8 5v14l11-7z"/>
+                  </svg>
+                } @else {
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M6 5h4v14H6zm8 0h4v14h-4z"/>
+                  </svg>
+                }
+              </button>
+            </div>
+          }
+        </div>
+        <div class="board-container">
+          <div class="sudoku-grid" role="grid" aria-label="9 by 9 Sudoku grid">
+            @for (row of range9; track row) {
+              @for (col of range9; track col) {
+                <button
+                  type="button"
+                  class="cell"
+                  [class.box-right]="col === 2 || col === 5"
+                  [class.box-bottom]="row === 2 || row === 5"
+                  [class.is-selected]="isSelected(row, col)"
+                  [class.is-peer]="isPeerOfSelected(row, col)"
+                  [class.is-same-digit]="isSameDigitAsSelected(row, col)"
+                  [class.is-given]="given()[row][col]"
+                  [class.is-ai]="aiFilled()[row][col]"
+                  [class.is-conflict]="cellConflict()[row][col]"
+                  [class.is-xi]="ac3Status() !== 'idle' && isXi(row, col)"
+                  [class.is-xj]="ac3Status() !== 'idle' && isXj(row, col)"
+                  [class.is-solve-active]="activeSolveCell()?.[0] === row && activeSolveCell()?.[1] === col"
+                  [class.is-solve-backtrack]="activeSolveCell()?.[0] === row && activeSolveCell()?.[1] === col && activeSolveType() === 'backtrack'"
+                  (click)="selectCell(row, col)"
+                  [attr.aria-label]="'Row ' + (row + 1) + ' Column ' + (col + 1) + (board()[row][col] ? ' Value ' + board()[row][col] : ' Empty')"
+                >
+                  @if (ac3Status() !== 'idle' && !given()[row][col]) {
+                    @if (domainAt(row, col).length === 1 && !isXi(row, col)) {
+                      <span class="cell-digit ac3-singleton">{{ domainAt(row, col)[0] }}</span>
+                    } @else {
+                      <div class="mini-grid">
+                        @for (d of digits; track d) {
+                          <span
+                            class="mini-digit"
+                            [class.visible]="domainDisplayWithRemoved(row, col).includes(d)"
+                            [class.removed]="isRemovedInStep(row, col, d)"
+                          >
+                            {{ domainDisplayWithRemoved(row, col).includes(d) ? d : '' }}
+                          </span>
+                        }
+                      </div>
+                    }
+                  } @else if (board()[row][col] !== 0) {
+                    <span class="cell-digit">{{ board()[row][col] }}</span>
+                  } @else if (notes()[row][col].length > 0) {
+                    <div class="mini-grid">
+                      @for (d of digits; track d) {
+                        <span class="mini-digit" [class.visible]="notes()[row][col].includes(d)">
+                          {{ notes()[row][col].includes(d) ? d : '' }}
+                        </span>
+                      }
+                    </div>
+                  }
+                </button>
+              }
+            }
+          </div>
+          @if (paused()) {
+            <div class="board-overlay">
+              <div class="overlay-card">
+                <h3>Game Paused</h3>
+                <button type="button" class="btn-primary" (click)="togglePause()">Resume</button>
+              </div>
+            </div>
+          }
+          @if (won()) {
+            <div class="board-overlay">
+              <div class="overlay-card victory">
+                <div class="victory-badge">Puzzle Solved!</div>
+                <h3>Well Done</h3>
+                <div class="victory-stats">
+                  <div><span>Difficulty</span><strong>{{ difficulty() | titlecase }}</strong></div>
+                  <div><span>Time</span><strong>{{ formattedTime() }}</strong></div>
+                  <div><span>Mistakes</span><strong>{{ mistakes() }}</strong></div>
+                </div>
+                <button type="button" class="btn-primary" (click)="newGame()">New Game</button>
+              </div>
+            </div>
+          }
+        </div>
+
+        @if (statusMsg()) {
+          <div class="status-toast" [class.is-error]="statusIsError()">
+            {{ statusMsg() }}
+          </div>
+        }
+      </section>
+      <aside class="controls-column">
+        @if (mode() === 'play') {
+          <div class="top-cta-row">
+            <button type="button" class="btn-primary new-game-btn" (click)="newGame()" [disabled]="loading()">
+              New Game
+            </button>
+            <button type="button" class="btn-secondary preset-btn" (click)="loadPreset()" [disabled]="loading()">
+              Preset
+            </button>
+          </div>
+        }
+        <div class="action-buttons-row">
+          <button type="button" class="circle-action" (click)="undo()" [disabled]="!canUndo() || paused() || solving()">
+            <span class="circle-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>
+              </svg>
+            </span>
+            <span class="circle-label">Undo</span>
+          </button>
+
+          <button type="button" class="circle-action" (click)="eraseSelected()" [disabled]="paused() || solving()">
+            <span class="circle-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>
+              </svg>
+            </span>
+            <span class="circle-label">Erase</span>
+          </button>
+
+          @if (mode() === 'play') {
+            <button type="button" class="circle-action" [class.is-on]="notesMode()" (click)="toggleNotesMode()" [disabled]="paused() || solving()">
+              <span class="circle-icon">
+                <span class="notes-badge">{{ notesMode() ? 'ON' : 'OFF' }}</span>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+                </svg>
+              </span>
+              <span class="circle-label">Notes</span>
+            </button>
+
+            <button type="button" class="circle-action" (click)="hint()" [disabled]="paused() || solving() || loading()">
+              <span class="circle-icon">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>
+                </svg>
+              </span>
+              <span class="circle-label">Hint</span>
+            </button>
+          }
+        </div>
+        <div class="numpad" aria-label="Number pad">
+          @for (d of digits; track d) {
+            <button
+              type="button"
+              class="num-btn"
+              [class.is-completed]="digitCounts()[d] >= 9"
+              (click)="enterDigit(d)"
+              [disabled]="paused() || solving()"
+            >
+              <span class="num-val">{{ d }}</span>
+              @if (mode() === 'play') {
+                <span class="num-rem">{{ 9 - digitCounts()[d] > 0 ? 9 - digitCounts()[d] : '' }}</span>
+              }
+            </button>
+          }
+        </div>
+        <div class="ai-card">
+          <div class="ai-card-header">
+            <span class="ai-title">AI CSP Agent</span>
+            <span class="ai-subtitle">AC-3 + MRV Backtracking</span>
+          </div>
+
+          <div class="ai-btn-grid">
+            <button
+              type="button"
+              class="btn-ai-primary"
+              (click)="runAC3()"
+              [disabled]="loading() || solving() || conflictCount() > 0"
+            >
+              Show Arc Consistency (AC-3)
+            </button>
+            <div class="ai-solve-split">
+              <button
+                type="button"
+                class="btn-ai-secondary"
+                (click)="solveAnimated()"
+                [disabled]="loading() || solving() || conflictCount() > 0"
+              >
+                {{ solving() ? 'Solving...' : 'Animate AI Solve' }}
+              </button>
+              <button
+                type="button"
+                class="btn-ai-secondary"
+                (click)="solveInstant()"
+                [disabled]="loading() || solving() || conflictCount() > 0"
+              >
+                Instant Solve
+              </button>
+            </div>
+          </div>
+
+          @if (solveStats(); as st) {
+            <div class="solve-metrics">
+              <div class="metric">
+                <span>Time</span>
+                <strong>{{ st.elapsed_ms }} ms</strong>
+              </div>
+              <div class="metric">
+                <span>Backtracks</span>
+                <strong>{{ st.backtracks }}</strong>
+              </div>
+              <div class="metric">
+                <span>AC-3 Only?</span>
+                <strong>{{ st.solved_by_ac3_only ? 'Yes' : 'No' }}</strong>
+              </div>
+            </div>
+          }
+        </div>
+
+      </aside>
+    </div>
+    @if (ac3Status() !== 'idle') {
+      <section class="ac3-drawer">
+        <div class="ac3-drawer-header">
+          <div>
+            <h3>Arc Consistency (AC-3) Visualizer</h3>
+            <p class="ac3-summary">{{ ac3Msg() }}</p>
+          </div>
+          <div class="ac3-header-actions">
+            @if (ac3FinalBoard() && ac3Steps().length > 0) {
+              <button type="button" class="btn-outline" (click)="applyAC3ToBoard()">
+                Apply Singletons to Board
+              </button>
+            }
+            <button type="button" class="btn-outline" (click)="resetAC3()">Close AC-3</button>
+          </div>
+        </div>
+
+        @if (ac3Steps().length > 0) {
+          <div class="ac3-controls-bar">
+            <div class="ac3-transport">
+              <button type="button" class="btn-sm" (click)="stepAC3Back()" [disabled]="currentStepIdx() < 0">
+                Prev
+              </button>
+              <button type="button" class="btn-sm primary" (click)="toggleAC3Play()">
+                {{ ac3Status() === 'playing' ? 'Pause' : 'Play' }}
+              </button>
+              <button
+                type="button"
+                class="btn-sm"
+                (click)="stepAC3Forward()"
+                [disabled]="currentStepIdx() >= ac3Steps().length - 1"
+              >
+                Next
+              </button>
+            </div>
+
+            <div class="ac3-progress-wrap">
+              <div class="ac3-progress-track">
+                <div class="ac3-progress-fill" [style.width.%]="progressPct()"></div>
+              </div>
+              <span class="ac3-counter">
+                Step {{ currentStepIdx() + 1 }} / {{ ac3Steps().length }}
+              </span>
+            </div>
+
+            <label class="speed-select">
+              Speed
+              <select [ngModel]="playSpeed()" (ngModelChange)="setPlaySpeed(+$event)">
+                <option [ngValue]="800">Slow</option>
+                <option [ngValue]="350">Normal</option>
+                <option [ngValue]="120">Fast</option>
+                <option [ngValue]="30">Turbo</option>
+              </select>
+            </label>
+          </div>
+
+          @if (currentStep(); as st) {
+            <div class="current-arc-box">
+              <span class="arc-pill xi">Xi: R{{ st.xi[0] + 1 }}C{{ st.xi[1] + 1 }}</span>
+              <span class="arc-arrow">&rarr;</span>
+              <span class="arc-pill xj">Xj: R{{ st.xj[0] + 1 }}C{{ st.xj[1] + 1 }}</span>
+              <span class="arc-detail">
+                Removed <strong>{{ '{' + st.removed.join(', ') + '}' }}</strong> from D(Xi).
+                Remaining: <strong>{{ '{' + st.xi_domain_after.join(', ') + '}' }}</strong>
+                @if (st.xi_domain_after.length === 1) {
+                  <span class="singleton-tag">Singleton!</span>
+                }
+              </span>
+            </div>
+          }
+          <div class="ac3-log">
+            @for (s of ac3Steps(); track $index) {
+              <button
+                type="button"
+                class="ac3-log-item"
+                [class.active]="$index === currentStepIdx()"
+                [class.is-singleton]="s.xi_domain_after.length === 1"
+                (click)="jumpToAC3Step($index)"
+              >
+                <span class="log-idx">#{{ $index + 1 }}</span>
+                <span class="log-arc">
+                  (R{{ s.xi[0] + 1 }}C{{ s.xi[1] + 1 }}, R{{ s.xj[0] + 1 }}C{{ s.xj[1] + 1 }})
+                </span>
+                <span class="log-removed">-{{ s.removed.join(',') }}</span>
+                <span class="log-after">&rarr; {{ '{' + s.xi_domain_after.join(',') + '}' }}</span>
+              </button>
+            }
+          </div>
+        }
+      </section>
+    }
+  }
+  @if (mode() === 'benchmark') {
+    <section class="benchmark-card">
+      <div class="benchmark-header">
+        <div>
+          <h2>Difficulty &amp; Performance Comparison</h2>
+          <p>Generates random solvable puzzles via Backtracking and measures AC-3 + MRV Backtracking solve time.</p>
+        </div>
+        <button type="button" class="btn-primary" (click)="runBenchmark()" [disabled]="benchmarkLoading()">
+          {{ benchmarkLoading() ? 'Running...' : 'Run Benchmark' }}
+        </button>
+      </div>
+
+      @if (benchmarkRows().length > 0) {
+        <table class="benchmark-table">
+          <thead>
+            <tr>
+              <th>Difficulty</th>
+              <th>Empty Cells</th>
+              <th>Solve Time</th>
+              <th>Guesses</th>
+              <th>Backtracks</th>
+              <th>AC-3 Revisions</th>
+              <th>Solved by AC-3 Only</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of benchmarkRows(); track row.difficulty) {
+              <tr>
+                <td><strong>{{ row.difficulty | titlecase }}</strong></td>
+                <td>{{ row.empty_cells }}</td>
+                <td>{{ row.elapsed_ms }} ms</td>
+                <td>{{ row.guesses }}</td>
+                <td>{{ row.backtracks }}</td>
+                <td>{{ row.ac3_revisions }}</td>
+                <td>
+                  <span class="badge" [class.badge-yes]="row.solved_by_ac3_only">
+                    {{ row.solved_by_ac3_only ? 'Yes' : 'No (Needed BT)' }}
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
   }
 
-</div>
+</main>

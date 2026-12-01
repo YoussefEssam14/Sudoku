@@ -1,5 +1,5 @@
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'extreme';
-export type Mode = 'preset' | 'custom';
+export type Mode = 'play' | 'custom' | 'benchmark';
 
 export interface AC3Step {
   xi: [number, number];
@@ -15,12 +15,28 @@ export interface AC3StepsResponse {
   initial_domains: number[][][] | null;
   final_domains: number[][][] | null;
   final_board: number[][] | null;
+  elapsed_ms?: number;
+  total_revisions?: number;
+  solved_by_ac3_only?: boolean;
   steps: AC3Step[];
+}
+
+export interface SolveTraceStep {
+  type: 'ac3_assign' | 'guess' | 'backtrack';
+  cell: [number, number];
+  value: number;
+  depth: number;
 }
 
 export interface SolveResponse {
   status: 'solved' | 'unsolvable' | 'invalid';
   solution: number[][] | null;
+  elapsed_ms: number;
+  backtracks: number;
+  guesses: number;
+  ac3_revisions: number;
+  solved_by_ac3_only: boolean;
+  trace: SolveTraceStep[];
 }
 
 export interface GenerateResponse {
@@ -29,12 +45,40 @@ export interface GenerateResponse {
   solution: number[][];
 }
 
+export interface ConflictPair {
+  first: [number, number];
+  second: [number, number];
+}
+
 export interface ValidateCellResponse {
   valid: boolean;
-  conflicts: { first: [number, number]; second: [number, number] }[];
+  conflicts: ConflictPair[];
 }
 
 export interface ValidateResponse {
   valid: boolean;
-  conflicts: { first: [number, number]; second: [number, number] }[];
+  conflicts: ConflictPair[];
+}
+
+export interface ValidateSolvableResponse {
+  valid: boolean;
+  solvable: boolean;
+  conflicts: ConflictPair[];
+  elapsed_ms: number;
+  backtracks: number;
+}
+
+export interface BenchmarkRow {
+  difficulty: Difficulty;
+  empty_cells: number;
+  solved: boolean;
+  elapsed_ms: number;
+  backtracks: number;
+  guesses: number;
+  ac3_revisions: number;
+  solved_by_ac3_only: boolean;
+}
+
+export interface BenchmarkResponse {
+  results: BenchmarkRow[];
 }
