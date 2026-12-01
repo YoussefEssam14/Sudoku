@@ -1,9 +1,21 @@
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass, field
 
 from .board import Board, Cell
 from .csp import CSP
+
+
+@dataclass
+class AC3Step:
+    """One arc processed during AC-3."""
+    xi: list[int]                                    # [row, col]
+    xj: list[int]                                    # [row, col]
+    removed: list[int]                               # values removed from Xi (empty if none)
+    xi_domain_after: list[int]                       # Xi's domain after revision
+    domains_snapshot: list[list[list[int]]] | None = field(default=None)  # full grid snapshot when something changed
+    contradiction: bool = False
 
 
 class SudokuSolver:
@@ -29,7 +41,8 @@ class SudokuSolver:
         domains: dict[Cell, set[int]]
     ) -> bool:
 
-        if not self._ac3(csp, domains):
+        consistent, _ = self._ac3(csp, domains)
+        if not consistent:
             return False
 
         cell = self._select_variable_mrv(domains)
@@ -80,13 +93,21 @@ class SudokuSolver:
     def _ac3(
         self,
         csp: CSP,
-        domains: dict[Cell, set[int]]
-    ) -> bool:
+        domains: dict[Cell, set[int]],
+        record_steps: bool = False,
+    ) -> tuple[bool, list[AC3Step]]:
+        """Run AC-3 on *domains* (mutated in-place).
+
+        Returns (consistent, steps).
+        *steps* is always a list; it is populated only when record_steps=True.
+        """
+
+        steps: list[AC3Step] = []
 
         # An empty domain means a contradiction
         for values in domains.values():
             if not values:
-                return False
+                return False, steps
 
         queue = deque(
             (cell, peer)
@@ -97,17 +118,36 @@ class SudokuSolver:
         while queue:
 
             Xi, Xj = queue.popleft()
+            removed = self._revise(domains, Xi, Xj)
 
-            if self._revise(domains, Xi, Xj):
+            if record_steps:
+                step = AC3Step(
+                    xi=list(Xi),
+                    xj=list(Xj),
+                    removed=removed,
+                    xi_domain_after=sorted(domains[Xi]),
+                )
+
+            if removed:
 
                 if not domains[Xi]:
-                    return False
+                    if record_steps:
+                        step.contradiction = True
+                        step.domains_snapshot = CSP.domain_grid(domains)
+                        steps.append(step)
+                    return False, steps
+
+                if record_steps:
+                    step.domains_snapshot = CSP.domain_grid(domains)
 
                 for Xk in csp.peers(Xi):
                     if Xk != Xj:
                         queue.append((Xk, Xi))
 
-        return True
+            if record_steps:
+                steps.append(step)
+
+        return True, steps
 
     # --------------------------------------------------
     # Revise
@@ -118,18 +158,21 @@ class SudokuSolver:
         domains: dict[Cell, set[int]],
         Xi: Cell,
         Xj: Cell
-    ) -> bool:
+    ) -> list[int]:
+        """Remove values from Xi that have no support in Xj.
 
-        revised = False
+        Returns the sorted list of values actually removed (empty if none).
+        """
 
-        for x in domains[Xi].copy():
+        removed: list[int] = []
 
+        for x in list(domains[Xi]):
             # Xi and Xj must have different values
             if not any(x != y for y in domains[Xj]):
-                domains[Xi].remove(x)
-                revised = True
+                domains[Xi].discard(x)
+                removed.append(x)
 
-        return revised
+        return sorted(removed)
 
     # --------------------------------------------------
     # Copy domains

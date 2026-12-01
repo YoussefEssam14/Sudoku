@@ -82,13 +82,76 @@ class SudokuService:
         solver = SudokuSolver()
 
         domains = csp.copy_domains()
-        success = solver._ac3(csp, domains)
+        success, _ = solver._ac3(csp, domains)
 
         return {
             "status": "consistent" if success else "inconsistent",
             "domains": CSP.domain_grid(domains),
             "board": CSP.domains_to_board(domains).to_list()
         }
+
+    # --------------------------------------------------
+    # Arc Consistency – step-by-step recording
+    # --------------------------------------------------
+
+    def arc_consistency_steps(self, raw_board: list[list[int]]) -> dict:
+        board = Board(raw_board)
+
+        if not board.is_valid():
+            return {"status": "invalid", "steps": [], "initial_domains": None}
+
+        csp = CSP(board)
+        solver = SudokuSolver()
+
+        domains = csp.copy_domains()
+        # Pass record_steps=True so every arc revision is captured
+        success, steps = solver._ac3(csp, domains, record_steps=True)
+
+        return {
+            "status": "consistent" if success else "inconsistent",
+            "initial_domains": CSP.domain_grid(csp.copy_domains()),
+            "final_domains": CSP.domain_grid(domains),
+            "final_board": CSP.domains_to_board(domains).to_list(),
+            # Only ship steps that actually removed something — the rest are
+            # noise (arc checked, nothing changed). Frontend only needs the
+            # meaningful events.
+            "steps": [
+                {
+                    "xi": s.xi,
+                    "xj": s.xj,
+                    "removed": s.removed,
+                    "xi_domain_after": s.xi_domain_after,
+                    "domains_snapshot": s.domains_snapshot,
+                    "contradiction": s.contradiction,
+                }
+                for s in steps
+                if s.removed  # skip no-op arcs
+            ],
+        }
+
+    # --------------------------------------------------
+    # Validate single cell (interactive bonus)
+    # --------------------------------------------------
+
+    def validate_cell(
+        self,
+        raw_board: list[list[int]],
+        row: int,
+        col: int,
+        value: int,
+    ) -> dict:
+        """Check whether placing *value* at (row, col) conflicts with the board."""
+        board = Board(raw_board)
+        if value == 0:
+            return {"valid": True, "conflicts": []}
+
+        peers = board.get_peers(row, col)
+        conflicts = []
+        for r, c in peers:
+            if board.value_at(r, c) == value:
+                conflicts.append({"first": [row, col], "second": [r, c]})
+
+        return {"valid": len(conflicts) == 0, "conflicts": conflicts}
 
     # --------------------------------------------------
     # Generate

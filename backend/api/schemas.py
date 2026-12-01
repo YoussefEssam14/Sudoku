@@ -9,3 +9,10 @@ class BoardRequest(BaseModel):
 class GenerateRequest(BaseModel):
     difficulty: Literal["easy", "medium", "hard", "extreme"] = "medium"
     seed: int | None = None
+
+
+class ValidateCellRequest(BaseModel):
+    board: list[list[StrictInt]]
+    row: int
+    col: int
+    value: int
