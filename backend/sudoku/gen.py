@@ -10,6 +10,7 @@ class PuzzleGenerator:
     EMPTY_CELLS = {
         "easy": 35,
         "medium": 45,
+        "expert": 50,
         "hard": 55,
         "extreme": 60,
     }

@@ -1,4 +1,4 @@
-export type Difficulty = 'easy' | 'medium' | 'hard' | 'extreme';
+export type Difficulty = 'easy' | 'medium' | 'expert' | 'hard' | 'extreme';
 export type Mode = 'play' | 'custom' | 'benchmark';
 
 export interface AC3Step {

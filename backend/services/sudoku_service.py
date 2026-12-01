@@ -128,7 +128,7 @@ class SudokuService:
         results = []
         gen = PuzzleGenerator()
         solver = SudokuSolver()
-        for idx, diff in enumerate(["easy", "medium", "hard", "extreme"]):
+        for idx, diff in enumerate(["easy", "medium", "expert", "hard", "extreme"]):
             diff_seed = (seed + idx) if seed is not None else None
             puzzle, _ = gen.generate(diff, diff_seed)
             empty_cells = sum(

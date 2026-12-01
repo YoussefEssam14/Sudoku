@@ -26,7 +26,7 @@ export class App implements OnDestroy {
   readonly range9 = Array.from({ length: 9 }, (_, i) => i);
   readonly range3 = [0, 1, 2];
   readonly digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  readonly difficulties: Difficulty[] = ['easy', 'medium', 'hard', 'extreme'];
+  readonly difficulties: Difficulty[] = ['easy', 'medium', 'expert', 'hard', 'extreme'];
   mode = signal<Mode>('play');
   difficulty = signal<Difficulty>('medium');
   board = signal<number[][]>(this.emptyGrid());

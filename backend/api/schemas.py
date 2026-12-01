@@ -7,7 +7,7 @@ class BoardRequest(BaseModel):
 
 
 class GenerateRequest(BaseModel):
-    difficulty: Literal["easy", "medium", "hard", "extreme"] = "medium"
+    difficulty: Literal["easy", "medium", "expert", "hard", "extreme"] = "medium"
     seed: int | None = None
 
 
