@@ -1,0 +1,161 @@
+<!-- ── header ──────────────────────────────────────────── -->
+<header>
+  <h1>Sudoku CSP</h1>
+  <div class="mode-tabs">
+    <button [class.active]="mode() === 'preset'" (click)="setMode('preset')">Mode 1 – Preset</button>
+    <button [class.active]="mode() === 'custom'" (click)="setMode('custom')">Mode 2 – Custom</button>
+  </div>
+</header>
+
+<!-- ── toolbar ────────────────────────────────────────── -->
+<section class="toolbar">
+
+  @if (mode() === 'preset') {
+    <div class="toolbar-row">
+      <label>Difficulty
+        <select [ngModel]="difficulty()" (ngModelChange)="difficulty.set($event)">
+          @for (d of difficulties; track d) {
+            <option [value]="d">{{ d }}</option>
+          }
+        </select>
+      </label>
+      <button (click)="generate()" [disabled]="loading()">Generate</button>
+      <button (click)="loadPreset()" [disabled]="loading()">Load preset</button>
+    </div>
+  }
+
+  @if (mode() === 'custom') {
+    <p class="hint">Type digits 1–9 into any cell. Conflicts are highlighted immediately.</p>
+  }
+
+  <div class="toolbar-row">
+    <button (click)="runAC3()" [disabled]="loading() || ac3Status() === 'loading' || hasAnyConflict()">
+      Run AC-3
+    </button>
+    <button (click)="solve()" [disabled]="loading() || hasAnyConflict()">Solve</button>
+    @if (solution()) {
+      <button (click)="solution.set(null)">Clear solution</button>
+    }
+  </div>
+
+  @if (statusMsg()) {
+    <p class="status" [class.error]="statusMsg().startsWith('Conflict') || statusMsg().startsWith('Board') || statusMsg().startsWith('No solution')">
+      {{ statusMsg() }}
+    </p>
+  }
+
+</section>
+
+<!-- ── main layout ────────────────────────────────────── -->
+<main>
+
+  <!-- ── board ──────────────────────────────────────── -->
+  <div class="board-wrap">
+    <table class="board">
+      @for (row of range9; track row) {
+        <tr [class.box-border-bottom]="boxBorderBottom(row)">
+          @for (col of range9; track col) {
+            <td
+              [class.given]="given()[row][col]"
+              [class.solved-cell]="isSolved(row, col)"
+              [class.xi]="isXi(row, col)"
+              [class.xj]="isXj(row, col)"
+              [class.conflict]="cellConflict()[row][col]"
+              [class.box-border-right]="boxBorderRight(col)"
+              [class.singleton]="ac3Status() !== 'idle' && isSingleton(row, col) && !given()[row][col]"
+            >
+              <!-- preset / solve overlay: show number or input -->
+              @if (mode() === 'preset' || given()[row][col]) {
+                <span class="cell-num">{{ cellValue(row, col) || '' }}</span>
+              } @else {
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="1"
+                  [value]="cellValue(row, col) || ''"
+                  (input)="onCellInput(row, col, $event)"
+                  [attr.aria-label]="'Row ' + (row+1) + ' col ' + (col+1)"
+                />
+              }
+
+              <!-- domain overlay shown while AC-3 player is active -->
+              @if (ac3Status() !== 'idle' && !solution() && domainAt(row, col).length > 1) {
+                <div class="domain">
+                  @for (v of domainAt(row, col); track v) {
+                    <span>{{ v }}</span>
+                  }
+                </div>
+              }
+            </td>
+          }
+        </tr>
+      }
+    </table>
+  </div>
+
+  <!-- ── ac3 panel ──────────────────────────────────── -->
+  @if (ac3Status() !== 'idle') {
+    <aside class="ac3-panel">
+
+      <h2>AC-3 Steps</h2>
+
+      <!-- progress bar -->
+      <div class="progress-bar">
+        <div class="progress-fill" [style.width.%]="progressPct()"></div>
+      </div>
+      <p class="progress-label">
+        Step {{ currentStepIdx() + 1 }} / {{ ac3Steps().length }}
+      </p>
+
+      <!-- playback controls -->
+      <div class="controls">
+        <button (click)="jumpToStart()" title="Jump to start">⏮</button>
+        <button (click)="stepBack()" [disabled]="currentStepIdx() < 0" title="Step back">◀</button>
+        @if (!isPlaying()) {
+          <button (click)="play()" [disabled]="ac3Status() === 'done'" title="Play">▶</button>
+        } @else {
+          <button (click)="pause()" title="Pause">⏸</button>
+        }
+        <button (click)="stepForward()" [disabled]="ac3Status() === 'done'" title="Step forward">▶|</button>
+        <button (click)="jumpToEnd()" title="Jump to end">⏭</button>
+      </div>
+
+      <!-- speed slider -->
+      <label class="speed-row">
+        Speed
+        <input type="range" min="100" max="2000" step="100"
+          [ngModel]="playSpeed()"
+          (ngModelChange)="onSpeedChange($event)" />
+        <span>{{ playSpeed() }}ms</span>
+      </label>
+
+      <!-- current step info -->
+      @if (currentStep(); as step) {
+        <div class="step-info">
+          <div class="arc-label">
+            Arc: <span class="xi-badge">Xi ({{ step.xi[0] }},{{ step.xi[1] }})</span>
+            → <span class="xj-badge">Xj ({{ step.xj[0] }},{{ step.xj[1] }})</span>
+          </div>
+          <div>Removed from Xi: <strong>{{ step.removed.length ? step.removed.join(', ') : '—' }}</strong></div>
+          <div>Xi domain after: <strong>{{ step.xi_domain_after.join(', ') }}</strong></div>
+          @if (step.contradiction) {
+            <div class="contradiction">⚠ Contradiction — empty domain!</div>
+          }
+        </div>
+      } @else {
+        <div class="step-info muted">Press ▶ or step forward to begin.</div>
+      }
+
+      @if (ac3Status() === 'done') {
+        <div class="done-banner">
+          AC-3 complete.
+          @if (ac3FinalBoard()) {
+            Domains fully reduced.
+          }
+        </div>
+      }
+
+    </aside>
+  }
+
+</main>
