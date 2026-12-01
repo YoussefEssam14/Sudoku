@@ -81,8 +81,12 @@
               }
 
               <!-- domain overlay: visible while AC-3 is active and no solution showing -->
-              @if (ac3Status() !== 'idle' && !solution()) {
-                @if (domainBeforeStep(row, col).length > 1) {
+              @if (ac3Status() !== 'idle' && !solution() && !given()[row][col]) {
+                @if (isSingleton(row, col)) {
+                  <!-- domain reduced to one value — show the digit -->
+                  <span class="cell-num ac3-deduced">{{ domainAt(row, col)[0] }}</span>
+                } @else if (domainBeforeStep(row, col).length > 1) {
+                  <!-- still multiple candidates — show the mini grid -->
                   <div class="domain-grid">
                     @for (v of domainBeforeStep(row, col); track v) {
                       <span [class.removed]="isRemovedInStep(row, col, v)">{{ v }}</span>

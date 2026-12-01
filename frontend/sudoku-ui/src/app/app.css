@@ -179,7 +179,6 @@ td.is-solved                     { background: var(--green-bg); }
 td.is-solved .cell-num           { color: var(--green); }
 td.is-conflict                   { background: var(--red-bg); }
 td.is-conflict input             { color: var(--red); }
-td.is-singleton                  { background: var(--green-bg); }
 
 /* AC-3 arc highlight */
 td.is-xi {
@@ -246,6 +245,21 @@ td input {
   color: var(--red);
   text-decoration: line-through;
   opacity: 0.6;
+}
+
+/* digit shown when AC-3 has reduced a cell's domain to one value */
+.cell-num.ac3-deduced {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--blue-bg);
+  pointer-events: none;
 }
 
 /* ── ac3 panel ───────────────────────────────────────── */
