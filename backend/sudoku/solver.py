@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -18,18 +19,45 @@ class AC3Step:
     contradiction: bool = False
 
 
+@dataclass
+class SolveStats:
+    """Execution metrics and optional search trace for Backtracking + AC-3."""
+    elapsed_ms: float = 0.0
+    backtracks: int = 0
+    guesses: int = 0
+    ac3_revisions: int = 0
+    solved_by_ac3_only: bool = False
+    trace: list[dict] = field(default_factory=list)
+
+
 class SudokuSolver:
 
     def solve(self, csp: CSP) -> Board | None:
+        solution, _ = self.solve_with_stats(csp, record_trace=False)
+        return solution
+
+    def solve_with_stats(
+        self,
+        csp: CSP,
+        record_trace: bool = False,
+    ) -> tuple[Board | None, SolveStats]:
+        """Solve *csp* with AC-3 + MRV Backtracking and return (board, stats)."""
+        stats = SolveStats()
+        start = time.perf_counter()
+
         if not csp.board.is_valid():
-            return None
+            stats.elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
+            return None, stats
 
         domains = csp.copy_domains()
+        solved = self._backtrack(csp, domains, stats, depth=0, record_trace=record_trace)
+        stats.elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
 
-        if self._backtrack(csp, domains):
-            return CSP.domains_to_board(domains)
+        if solved:
+            stats.solved_by_ac3_only = stats.backtracks == 0 and stats.guesses == 0
+            return CSP.domains_to_board(domains), stats
 
-        return None
+        return None, stats
 
     # --------------------------------------------------
     # Backtracking
@@ -38,10 +66,26 @@ class SudokuSolver:
     def _backtrack(
         self,
         csp: CSP,
-        domains: dict[Cell, set[int]]
+        domains: dict[Cell, set[int]],
+        stats: SolveStats | None = None,
+        depth: int = 0,
+        record_trace: bool = False,
     ) -> bool:
 
-        consistent, _ = self._ac3(csp, domains)
+        consistent, ac3_steps = self._ac3(csp, domains, record_steps=record_trace)
+        if stats is not None:
+            stats.ac3_revisions += len(ac3_steps) if record_trace else 0
+            if record_trace:
+                # Record cells that became singletons via AC-3 propagation.
+                for step in ac3_steps:
+                    if step.removed and len(step.xi_domain_after) == 1 and not step.contradiction:
+                        stats.trace.append({
+                            "type": "ac3_assign",
+                            "cell": step.xi,
+                            "value": step.xi_domain_after[0],
+                            "depth": depth,
+                        })
+
         if not consistent:
             return False
 
@@ -56,10 +100,30 @@ class SudokuSolver:
             new_domains = self._copy_domains(domains)
             new_domains[cell] = {value}
 
-            if self._backtrack(csp, new_domains):
+            if stats is not None:
+                stats.guesses += 1
+                if record_trace:
+                    stats.trace.append({
+                        "type": "guess",
+                        "cell": [cell[0], cell[1]],
+                        "value": value,
+                        "depth": depth + 1,
+                    })
+
+            if self._backtrack(csp, new_domains, stats, depth + 1, record_trace):
                 domains.clear()
                 domains.update(new_domains)
                 return True
+
+            if stats is not None:
+                stats.backtracks += 1
+                if record_trace:
+                    stats.trace.append({
+                        "type": "backtrack",
+                        "cell": [cell[0], cell[1]],
+                        "value": value,
+                        "depth": depth + 1,
+                    })
 
         return False
 

@@ -25,6 +25,11 @@ def validate_board(request: BoardRequest):
     return call_service(service.validate, request.board)
 
 
+@router.post("/validate-solvable")
+def validate_solvable_board(request: BoardRequest):
+    return call_service(service.validate_solvable, request.board)
+
+
 @router.post("/validate-cell")
 def validate_cell(request: ValidateCellRequest):
     return call_service(
@@ -54,3 +59,8 @@ def run_arc_consistency_steps(request: BoardRequest):
 @router.post("/generate")
 def generate_puzzle(request: GenerateRequest):
     return call_service(service.generate, request.difficulty, request.seed)
+
+
+@router.get("/benchmark")
+def benchmark_difficulties(seed: int | None = None):
+    return call_service(service.benchmark, seed)
