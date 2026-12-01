@@ -299,6 +299,24 @@ export class App implements OnDestroy {
     return this.domainAt(row, col).length === 1;
   }
 
+  // Returns the full domain at (row,col) BEFORE the current step's revision,
+  // so the overlay can show removed values as struck-through.
+  domainBeforeStep(row: number, col: number): number[] {
+    const step = this.currentStep();
+    if (!step) return this.domainAt(row, col);
+    // Only Xi's domain changes in this step
+    if (step.xi[0] !== row || step.xi[1] !== col) return this.domainAt(row, col);
+    // Reconstruct: current domain + removed values
+    return [...this.domainAt(row, col), ...step.removed].sort((a, b) => a - b);
+  }
+
+  isRemovedInStep(row: number, col: number, v: number): boolean {
+    const step = this.currentStep();
+    if (!step) return false;
+    if (step.xi[0] !== row || step.xi[1] !== col) return false;
+    return step.removed.includes(v);
+  }
+
   boxBorderRight(col: number): boolean { return col === 2 || col === 5; }
   boxBorderBottom(row: number): boolean { return row === 2 || row === 5; }
 
