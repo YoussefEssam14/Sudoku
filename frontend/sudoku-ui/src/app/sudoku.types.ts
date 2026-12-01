@@ -11,7 +11,7 @@ export interface AC3Step {
 }
 
 export interface AC3StepsResponse {
-  status: 'consistent' | 'inconsistent' | 'invalid';
+  status: 'consistent' | 'inconsistent' | 'invalid' | 'already_solved';
   initial_domains: number[][][] | null;
   final_domains: number[][][] | null;
   final_board: number[][] | null;

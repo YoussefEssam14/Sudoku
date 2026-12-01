@@ -167,8 +167,10 @@ class SudokuSolver:
         removed: list[int] = []
 
         for x in list(domains[Xi]):
-            # Xi and Xj must have different values
-            if not any(x != y for y in domains[Xj]):
+            # x has no support in Xj if every value in Xj equals x
+            # (meaning Xj can never take a value different from x, so the
+            # constraint Xi != Xj would be violated for every assignment)
+            if all(x == y for y in domains[Xj]):
                 domains[Xi].discard(x)
                 removed.append(x)
 

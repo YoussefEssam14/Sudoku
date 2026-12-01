@@ -13,40 +13,41 @@ import { AC3Step, Difficulty, Mode } from './sudoku.types';
 })
 export class App implements OnDestroy {
 
-  // ── mode ──────────────────────────────────────────
+  // ── mode ──────────────────────────────────────────────────────────────────
   mode = signal<Mode>('preset');
 
-  // ── board state ───────────────────────────────────
-  // board[r][c] = 0 means empty
-  board = signal<number[][]>(this.emptyBoard());
-  // which cells were given (locked in the puzzle, not user-editable in preset mode)
+  // ── board state ───────────────────────────────────────────────────────────
+  // Raw puzzle: board[r][c] === 0 means empty.
+  board = signal<number[][]>(this.emptyGrid());
+  // Cells that came from the puzzle and must not be edited.
   given = signal<boolean[][]>(this.emptyMask());
-  // per-cell conflict flag (for interactive mode)
+  // Conflict flag per cell, set by the interactive validator.
   cellConflict = signal<boolean[][]>(this.emptyMask());
-  // solution overlay
+  // Backtracking solution overlay — null when not yet solved.
   solution = signal<number[][] | null>(null);
 
-  // ── generate controls ─────────────────────────────
+  // ── generate controls ─────────────────────────────────────────────────────
   difficulty = signal<Difficulty>('medium');
   readonly difficulties: Difficulty[] = ['easy', 'medium', 'hard', 'extreme'];
 
-  // ── ac3 player ────────────────────────────────────
+  // ── ac3 player ────────────────────────────────────────────────────────────
   ac3Steps = signal<AC3Step[]>([]);
   initialDomains = signal<number[][][] | null>(null);
-  currentStepIdx = signal<number>(-1);  // -1 = not started / showing initial
+  currentStepIdx = signal<number>(-1);  // -1 = before first step
   ac3Status = signal<'idle' | 'loading' | 'playing' | 'done'>('idle');
   ac3FinalBoard = signal<number[][] | null>(null);
+  ac3Msg = signal<string>('');         // panel-level message, separate from statusMsg
   playerInterval: ReturnType<typeof setInterval> | null = null;
-  playSpeed = signal<number>(600); // ms per step
+  playSpeed = signal<number>(600);
 
-  // current displayed domains: snapshot from step or initial
+  // The domain grid to display: snapshot of the most recent step that changed
+  // something, falling back to the initial domains before any step.
   currentDomains = computed<number[][][] | null>(() => {
     const idx = this.currentStepIdx();
     const steps = this.ac3Steps();
     if (idx < 0) return this.initialDomains();
-    // walk back to find the last step that has a snapshot
     for (let i = idx; i >= 0; i--) {
-      if (steps[i].domains_snapshot) return steps[i].domains_snapshot;
+      if (steps[i].domains_snapshot) return steps[i].domains_snapshot!;
     }
     return this.initialDomains();
   });
@@ -57,61 +58,63 @@ export class App implements OnDestroy {
     return idx >= 0 && idx < steps.length ? steps[idx] : null;
   });
 
-  // ── ui state ──────────────────────────────────────
+  // ── ui status (toolbar, not AC-3 panel) ───────────────────────────────────
   statusMsg = signal<string>('');
+  statusIsError = signal<boolean>(false);
   loading = signal<boolean>(false);
+
+  // ── range helper ──────────────────────────────────────────────────────────
+  readonly range9 = Array.from({ length: 9 }, (_, i) => i);
 
   constructor(private svc: SudokuService) {
     this.loadPreset();
   }
 
-  // ── mode switch ───────────────────────────────────
+  // ── mode switch ───────────────────────────────────────────────────────────
 
   setMode(m: Mode) {
     this.stopPlayer();
     this.mode.set(m);
     this.resetAC3();
     this.solution.set(null);
-    this.statusMsg.set('');
+    this.clearStatus();
     if (m === 'preset') {
       this.loadPreset();
     } else {
-      this.board.set(this.emptyBoard());
+      this.board.set(this.emptyGrid());
       this.given.set(this.emptyMask());
       this.cellConflict.set(this.emptyMask());
     }
   }
 
-  // ── preset ────────────────────────────────────────
+  // ── preset / generate ─────────────────────────────────────────────────────
 
   loadPreset() {
     this.loading.set(true);
     this.svc.getPreset().subscribe({
       next: (r) => {
-        this.applyBoard(r.board, true);
+        this.applyPuzzle(r.board);
         this.loading.set(false);
-        this.statusMsg.set('Preset puzzle loaded.');
+        this.setStatus('Preset puzzle loaded.');
       },
-      error: () => { this.loading.set(false); this.statusMsg.set('Could not reach backend.'); }
+      error: () => { this.loading.set(false); this.setError('Could not reach the backend.'); }
     });
   }
 
   generate() {
-    this.stopPlayer();
-    this.resetAC3();
-    this.solution.set(null);
+    this.resetAll();
     this.loading.set(true);
     this.svc.generate(this.difficulty()).subscribe({
       next: (r) => {
-        this.applyBoard(r.puzzle, true);
+        this.applyPuzzle(r.puzzle);
         this.loading.set(false);
-        this.statusMsg.set(`Generated ${r.difficulty} puzzle.`);
+        this.setStatus(`Generated ${r.difficulty} puzzle.`);
       },
-      error: () => { this.loading.set(false); this.statusMsg.set('Generation failed.'); }
+      error: () => { this.loading.set(false); this.setError('Generation failed.'); }
     });
   }
 
-  // ── interactive (custom mode) ─────────────────────
+  // ── interactive (custom mode) ─────────────────────────────────────────────
 
   onCellInput(row: number, col: number, event: Event) {
     const raw = (event.target as HTMLInputElement).value;
@@ -125,74 +128,80 @@ export class App implements OnDestroy {
     this.resetAC3();
 
     if (value === 0) {
-      this.clearConflict(row, col);
+      this.setCellConflict(row, col, false);
+      this.clearStatus();
       return;
     }
 
-    // validate the cell against the current board state without this cell
+    // Validate against the board without this cell's value so the cell
+    // doesn't conflict with itself.
     const boardWithout = b.map(r => [...r]);
     boardWithout[row][col] = 0;
 
     this.svc.validateCell(boardWithout, row, col, value).subscribe({
       next: (r) => {
-        const cc = this.cellConflict().map(row => [...row]);
-        cc[row][col] = !r.valid;
-        this.cellConflict.set(cc);
-        this.statusMsg.set(r.valid ? '' : `Conflict: ${value} already appears in a peer cell.`);
+        this.setCellConflict(row, col, !r.valid);
+        if (!r.valid) {
+          this.setError(`${value} conflicts with a peer cell.`);
+        } else {
+          this.clearStatus();
+        }
       }
     });
-  }
-
-  clearCell(row: number, col: number) {
-    const b = this.board().map(r => [...r]);
-    b[row][col] = 0;
-    this.board.set(b);
-    this.clearConflict(row, col);
-  }
-
-  private clearConflict(row: number, col: number) {
-    const cc = this.cellConflict().map(r => [...r]);
-    cc[row][col] = false;
-    this.cellConflict.set(cc);
-    this.statusMsg.set('');
   }
 
   hasAnyConflict(): boolean {
     return this.cellConflict().some(row => row.some(v => v));
   }
 
-  // ── solve ─────────────────────────────────────────
+  // ── solve ─────────────────────────────────────────────────────────────────
 
   solve() {
+    this.resetAC3();
     this.loading.set(true);
-    this.statusMsg.set('Solving…');
+    this.setStatus('Solving…');
     this.svc.solve(this.board()).subscribe({
       next: (r) => {
         this.loading.set(false);
         if (r.status === 'solved' && r.solution) {
           this.solution.set(r.solution);
-          this.statusMsg.set('Solved!');
+          this.setStatus('Solved.');
+        } else if (r.status === 'invalid') {
+          this.setError('Board has conflicts — cannot solve.');
         } else {
-          this.statusMsg.set(r.status === 'invalid' ? 'Board has conflicts.' : 'No solution exists.');
+          this.setError('No solution exists for this puzzle.');
         }
       },
-      error: () => { this.loading.set(false); this.statusMsg.set('Solve request failed.'); }
+      error: () => { this.loading.set(false); this.setError('Solve request failed.'); }
     });
   }
 
-  // ── ac3 ───────────────────────────────────────────
+  clearSolution() {
+    this.solution.set(null);
+    this.clearStatus();
+  }
+
+  // ── ac3 ───────────────────────────────────────────────────────────────────
 
   runAC3() {
+    // Always run AC-3 on the original puzzle, not the solution overlay.
+    // Clear the solution first so the domain display is unambiguous.
+    this.solution.set(null);
     this.stopPlayer();
     this.resetAC3();
     this.ac3Status.set('loading');
-    this.statusMsg.set('Running AC-3…');
+    this.setStatus('Running AC-3…');
 
     this.svc.arcConsistencySteps(this.board()).subscribe({
       next: (r) => {
         if (r.status === 'invalid') {
           this.ac3Status.set('idle');
-          this.statusMsg.set('Board is invalid, cannot run AC-3.');
+          this.setError('Board is invalid — cannot run AC-3.');
+          return;
+        }
+        if (r.status === 'already_solved') {
+          this.ac3Status.set('idle');
+          this.setError('The board is already fully solved. AC-3 has nothing to propagate.');
           return;
         }
         this.ac3Steps.set(r.steps);
@@ -200,11 +209,28 @@ export class App implements OnDestroy {
         this.ac3FinalBoard.set(r.final_board);
         this.currentStepIdx.set(-1);
         this.ac3Status.set('playing');
-        this.statusMsg.set(`AC-3: ${r.steps.length} revisions that pruned domains. Use the controls to step through.`);
+        this.ac3Msg.set(`${r.steps.length} pruning revisions. Step through or press Play.`);
+        this.clearStatus();
       },
-      error: () => { this.ac3Status.set('idle'); this.statusMsg.set('AC-3 request failed.'); }
+      error: () => { this.ac3Status.set('idle'); this.setError('AC-3 request failed.'); }
     });
   }
+
+  play() {
+    if (this.playerInterval) return;
+    this.playerInterval = setInterval(() => {
+      const next = this.currentStepIdx() + 1;
+      if (next >= this.ac3Steps().length) {
+        this.stopPlayer();
+        this.ac3Status.set('done');
+        this.currentStepIdx.set(this.ac3Steps().length - 1);
+      } else {
+        this.currentStepIdx.set(next);
+      }
+    }, this.playSpeed());
+  }
+
+  pause() { this.stopPlayer(); }
 
   stepForward() {
     const next = this.currentStepIdx() + 1;
@@ -222,28 +248,22 @@ export class App implements OnDestroy {
     if (this.ac3Status() === 'done') this.ac3Status.set('playing');
   }
 
+  jumpToStart() {
+    this.currentStepIdx.set(-1);
+    if (this.ac3Status() === 'done') this.ac3Status.set('playing');
+  }
+
+  jumpToEnd() {
+    this.currentStepIdx.set(this.ac3Steps().length - 1);
+    this.ac3Status.set('done');
+  }
+
   onSpeedChange(ms: number) {
     this.playSpeed.set(ms);
     if (this.isPlaying()) { this.pause(); this.play(); }
   }
 
-  play() {
-    if (this.playerInterval) return;
-    this.playerInterval = setInterval(() => {
-      const next = this.currentStepIdx() + 1;
-      if (next >= this.ac3Steps().length) {
-        this.stopPlayer();
-        this.ac3Status.set('done');
-        this.currentStepIdx.set(this.ac3Steps().length - 1);
-      } else {
-        this.currentStepIdx.set(next);
-      }
-    }, this.playSpeed());
-  }
-
-  pause() {
-    this.stopPlayer();
-  }
+  isPlaying(): boolean { return this.playerInterval !== null; }
 
   resetAC3() {
     this.stopPlayer();
@@ -252,6 +272,7 @@ export class App implements OnDestroy {
     this.ac3FinalBoard.set(null);
     this.currentStepIdx.set(-1);
     this.ac3Status.set('idle');
+    this.ac3Msg.set('');
   }
 
   private stopPlayer() {
@@ -261,23 +282,20 @@ export class App implements OnDestroy {
     }
   }
 
-  jumpToStart() { this.currentStepIdx.set(-1); if (this.ac3Status() === 'done') this.ac3Status.set('playing'); }
-  jumpToEnd() { this.currentStepIdx.set(this.ac3Steps().length - 1); this.ac3Status.set('done'); }
+  // ── board cell display helpers ────────────────────────────────────────────
 
-  isPlaying(): boolean { return this.playerInterval !== null; }
-
-  // ── cell display helpers ──────────────────────────
-
+  // The digit to show in a cell. During AC-3, the solution overlay is cleared,
+  // so this always returns the original puzzle value.
   cellValue(row: number, col: number): number {
     const sol = this.solution();
     if (sol) return sol[row][col];
     return this.board()[row][col];
   }
 
-  isSolved(row: number, col: number): boolean {
+  // True when backtracking filled this cell (wasn't in the original puzzle).
+  isSolvedCell(row: number, col: number): boolean {
     const sol = this.solution();
-    if (!sol) return false;
-    return this.board()[row][col] === 0 && sol[row][col] !== 0;
+    return !!sol && this.board()[row][col] === 0 && sol[row][col] !== 0;
   }
 
   isXi(row: number, col: number): boolean {
@@ -299,28 +317,25 @@ export class App implements OnDestroy {
     return this.domainAt(row, col).length === 1;
   }
 
-  // Returns the full domain at (row,col) BEFORE the current step's revision,
-  // so the overlay can show removed values as struck-through.
-  domainBeforeStep(row: number, col: number): number[] {
+  // The domain to render in the cell overlay for the current step.
+  // For Xi we include the values being removed right now so the user
+  // sees them struck-through before they disappear.
+  // For every other cell we just show the current domain.
+  domainForOverlay(row: number, col: number): number[] {
     const step = this.currentStep();
-    if (!step) return this.domainAt(row, col);
-    // Only Xi's domain changes in this step
-    if (step.xi[0] !== row || step.xi[1] !== col) return this.domainAt(row, col);
-    // Reconstruct: current domain + removed values
+    if (!step || step.xi[0] !== row || step.xi[1] !== col) {
+      return this.domainAt(row, col);
+    }
+    // Reconstruct Xi's domain before this revision = current domain + removed values
     return [...this.domainAt(row, col), ...step.removed].sort((a, b) => a - b);
   }
 
   isRemovedInStep(row: number, col: number, v: number): boolean {
     const step = this.currentStep();
-    if (!step) return false;
-    if (step.xi[0] !== row || step.xi[1] !== col) return false;
-    return step.removed.includes(v);
+    return !!step && step.xi[0] === row && step.xi[1] === col && step.removed.includes(v);
   }
 
-  boxBorderRight(col: number): boolean { return col === 2 || col === 5; }
-  boxBorderBottom(row: number): boolean { return row === 2 || row === 5; }
-
-  range9 = Array.from({ length: 9 }, (_, i) => i);
+  // ── progress ──────────────────────────────────────────────────────────────
 
   progressPct(): number {
     const steps = this.ac3Steps().length;
@@ -328,23 +343,54 @@ export class App implements OnDestroy {
     return Math.round(((this.currentStepIdx() + 1) / steps) * 100);
   }
 
-  // ── lifecycle ─────────────────────────────────────
+  // ── box border helpers ────────────────────────────────────────────────────
+
+  boxBorderRight(col: number): boolean { return col === 2 || col === 5; }
+  boxBorderBottom(row: number): boolean { return row === 2 || row === 5; }
+
+  // ── lifecycle ─────────────────────────────────────────────────────────────
 
   ngOnDestroy() { this.stopPlayer(); }
 
-  // ── helpers ───────────────────────────────────────
+  // ── private helpers ───────────────────────────────────────────────────────
 
-  private applyBoard(raw: number[][], lockGivens: boolean) {
-    this.board.set(raw.map(r => [...r]));
-    if (lockGivens) {
-      this.given.set(raw.map(r => r.map(v => v !== 0)));
-    } else {
-      this.given.set(this.emptyMask());
-    }
-    this.cellConflict.set(this.emptyMask());
+  private resetAll() {
+    this.stopPlayer();
+    this.resetAC3();
+    this.solution.set(null);
+    this.clearStatus();
   }
 
-  private emptyBoard(): number[][] {
+  private applyPuzzle(raw: number[][]) {
+    this.board.set(raw.map(r => [...r]));
+    this.given.set(raw.map(r => r.map(v => v !== 0)));
+    this.cellConflict.set(this.emptyMask());
+    this.solution.set(null);
+    this.resetAC3();
+  }
+
+  private setCellConflict(row: number, col: number, conflict: boolean) {
+    const cc = this.cellConflict().map(r => [...r]);
+    cc[row][col] = conflict;
+    this.cellConflict.set(cc);
+  }
+
+  private setStatus(msg: string) {
+    this.statusMsg.set(msg);
+    this.statusIsError.set(false);
+  }
+
+  private setError(msg: string) {
+    this.statusMsg.set(msg);
+    this.statusIsError.set(true);
+  }
+
+  private clearStatus() {
+    this.statusMsg.set('');
+    this.statusIsError.set(false);
+  }
+
+  private emptyGrid(): number[][] {
     return Array.from({ length: 9 }, () => Array(9).fill(0));
   }
 

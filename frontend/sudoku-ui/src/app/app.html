@@ -36,14 +36,12 @@
       </button>
       <button class="btn-secondary" (click)="solve()" [disabled]="loading() || hasAnyConflict()">Solve</button>
       @if (solution()) {
-        <button class="btn-ghost" (click)="solution.set(null)">Clear solution</button>
+        <button class="btn-ghost" (click)="clearSolution()">Clear solution</button>
       }
     </div>
 
     @if (statusMsg()) {
-      <p class="status-line" [class.is-error]="statusMsg().startsWith('Conflict') || statusMsg().startsWith('Board') || statusMsg().startsWith('No solution')">
-        {{ statusMsg() }}
-      </p>
+      <p class="status-line" [class.is-error]="statusIsError()">{{ statusMsg() }}</p>
     }
 
   </div>
@@ -60,13 +58,13 @@
           @for (col of range9; track col) {
             <td
               [class.is-given]="given()[row][col]"
-              [class.is-solved]="isSolved(row, col)"
+              [class.is-solved]="isSolvedCell(row, col)"
               [class.is-xi]="isXi(row, col)"
               [class.is-xj]="isXj(row, col)"
               [class.is-conflict]="cellConflict()[row][col]"
-              [class.is-singleton]="ac3Status() !== 'idle' && isSingleton(row, col) && !given()[row][col]"
               [class.box-border-right]="boxBorderRight(col)"
             >
+              <!-- base layer: given digit, or input for custom mode -->
               @if (mode() === 'preset' || given()[row][col]) {
                 <span class="cell-num">{{ cellValue(row, col) || '' }}</span>
               } @else {
@@ -80,15 +78,17 @@
                 />
               }
 
-              <!-- domain overlay: visible while AC-3 is active and no solution showing -->
-              @if (ac3Status() !== 'idle' && !solution() && !given()[row][col]) {
+              <!-- AC-3 overlay: shown only while the player is active,
+                   never on top of the solution (which is cleared before AC-3 runs),
+                   and never on given cells (their domain is always a fixed singleton) -->
+              @if (ac3Status() !== 'idle' && !given()[row][col]) {
                 @if (isSingleton(row, col)) {
-                  <!-- domain reduced to one value — show the digit -->
+                  <!-- domain reduced to one value: show the deduced digit -->
                   <span class="cell-num ac3-deduced">{{ domainAt(row, col)[0] }}</span>
-                } @else if (domainBeforeStep(row, col).length > 1) {
-                  <!-- still multiple candidates — show the mini grid -->
+                } @else if (domainForOverlay(row, col).length > 0) {
+                  <!-- still multiple candidates: show the mini candidate grid -->
                   <div class="domain-grid">
-                    @for (v of domainBeforeStep(row, col); track v) {
+                    @for (v of domainForOverlay(row, col); track v) {
                       <span [class.removed]="isRemovedInStep(row, col, v)">{{ v }}</span>
                     }
                   </div>
@@ -101,7 +101,7 @@
     </table>
   </div>
 
-  <!-- AC-3 panel -->
+  <!-- AC-3 player panel -->
   @if (ac3Status() !== 'idle') {
     <aside class="ac3-panel">
 
@@ -110,34 +110,33 @@
         <span class="step-counter">{{ currentStepIdx() + 1 }} / {{ ac3Steps().length }}</span>
       </div>
 
-      <!-- progress -->
+      @if (ac3Msg()) {
+        <p class="ac3-msg">{{ ac3Msg() }}</p>
+      }
+
       <div class="progress-track">
         <div class="progress-fill" [style.width.%]="progressPct()"></div>
       </div>
 
-      <!-- transport -->
       <div class="transport">
-        <button class="transport-btn" (click)="jumpToStart()" title="First step">First</button>
-        <button class="transport-btn" (click)="stepBack()" [disabled]="currentStepIdx() < 0" title="Previous">Prev</button>
+        <button class="transport-btn" (click)="jumpToStart()">First</button>
+        <button class="transport-btn" (click)="stepBack()" [disabled]="currentStepIdx() < 0">Prev</button>
         @if (!isPlaying()) {
           <button class="transport-btn primary" (click)="play()" [disabled]="ac3Status() === 'done'">Play</button>
         } @else {
           <button class="transport-btn primary" (click)="pause()">Pause</button>
         }
-        <button class="transport-btn" (click)="stepForward()" [disabled]="ac3Status() === 'done'" title="Next">Next</button>
-        <button class="transport-btn" (click)="jumpToEnd()" title="Last step">Last</button>
+        <button class="transport-btn" (click)="stepForward()" [disabled]="ac3Status() === 'done'">Next</button>
+        <button class="transport-btn" (click)="jumpToEnd()">Last</button>
       </div>
 
-      <!-- speed -->
       <div class="speed-row">
         <span class="speed-label">Speed</span>
         <input type="range" min="100" max="2000" step="100"
-          [ngModel]="playSpeed()"
-          (ngModelChange)="onSpeedChange($event)" />
+          [ngModel]="playSpeed()" (ngModelChange)="onSpeedChange($event)" />
         <span class="speed-value">{{ playSpeed() }}ms</span>
       </div>
 
-      <!-- current step card -->
       @if (currentStep(); as step) {
         <div class="step-card">
 
@@ -159,10 +158,6 @@
                 <span class="fact-label">Removed from Xi</span>
                 <span class="fact-values removed-values">{{ step.removed.join(', ') }}</span>
               </div>
-            } @else {
-              <div class="fact">
-                <span class="fact-label">No values removed</span>
-              </div>
             }
             <div class="fact">
               <span class="fact-label">Xi domain after</span>
@@ -176,11 +171,11 @@
 
         </div>
       } @else {
-        <p class="waiting-hint">Press Play or Next to step through the propagation.</p>
+        <p class="waiting-hint">Press Play or Next to begin.</p>
       }
 
       @if (ac3Status() === 'done') {
-        <div class="done-notice">AC-3 finished. All domains propagated.</div>
+        <div class="done-notice">AC-3 complete. All domains propagated.</div>
       }
 
     </aside>
