@@ -6,6 +6,7 @@ from .board import Board
 
 
 class PuzzleGenerator:
+    """Generates solvable Sudoku puzzles by filling a board with Backtracking and removing cells."""
 
     EMPTY_CELLS = {
         "easy": 35,

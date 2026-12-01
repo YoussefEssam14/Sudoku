@@ -5,7 +5,7 @@ import time
 from sudoku.board import Board
 from sudoku.csp import CSP
 from sudoku.gen import PuzzleGenerator
-from sudoku.solver import SudokuSolver
+from sudoku.solver import SolveStats, SudokuSolver
 
 PRESET_PUZZLE = [
     [5, 3, 0, 0, 7, 0, 0, 0, 0],
@@ -21,9 +21,15 @@ PRESET_PUZZLE = [
 
 
 class SudokuService:
+    """Application service coordinating puzzle generation, validation, AC-3, and solving."""
 
-    def preset(self) -> list[list[int]]:
-        return [row.copy() for row in PRESET_PUZZLE]
+    def preset(self) -> dict:
+        board = Board(PRESET_PUZZLE)
+        solution = SudokuSolver().solve(CSP(board))
+        return {
+            "board": board.to_list(),
+            "solution": solution.to_list() if solution else None,
+        }
 
     def generate(self, difficulty: str = "medium", seed: int | None = None) -> dict:
         puzzle, solution = PuzzleGenerator().generate(difficulty, seed)
@@ -34,14 +40,10 @@ class SudokuService:
         }
 
     def validate(self, raw_board: list[list[int]]) -> dict:
-        board = Board(raw_board)
-        conflicts = board.find_conflicts()
+        conflicts = Board(raw_board).find_conflicts()
         return {
             "valid": len(conflicts) == 0,
-            "conflicts": [
-                {"first": list(first), "second": list(second)}
-                for first, second in conflicts
-            ],
+            "conflicts": self._format_conflicts(conflicts),
         }
 
     def validate_cell(
@@ -51,7 +53,6 @@ class SudokuService:
         col: int,
         value: int,
     ) -> dict:
-        """Check whether placing *value* at (row, col) conflicts with the current board."""
         if value == 0:
             return {"valid": True, "conflicts": []}
         board = Board(raw_board)
@@ -62,55 +63,15 @@ class SudokuService:
         ]
         return {"valid": len(conflicts) == 0, "conflicts": conflicts}
 
-    def solve(self, raw_board: list[list[int]]) -> dict:
-        board = Board(raw_board)
-        if not board.is_valid():
-            return {
-                "status": "invalid",
-                "solution": None,
-                "elapsed_ms": 0.0,
-                "backtracks": 0,
-                "guesses": 0,
-                "ac3_revisions": 0,
-                "solved_by_ac3_only": False,
-                "trace": [],
-            }
-        solution, stats = SudokuSolver().solve_with_stats(CSP(board), record_trace=True)
-        if solution is None:
-            return {
-                "status": "unsolvable",
-                "solution": None,
-                "elapsed_ms": stats.elapsed_ms,
-                "backtracks": stats.backtracks,
-                "guesses": stats.guesses,
-                "ac3_revisions": stats.ac3_revisions,
-                "solved_by_ac3_only": False,
-                "trace": stats.trace,
-            }
-        return {
-            "status": "solved",
-            "solution": solution.to_list(),
-            "elapsed_ms": stats.elapsed_ms,
-            "backtracks": stats.backtracks,
-            "guesses": stats.guesses,
-            "ac3_revisions": stats.ac3_revisions,
-            "solved_by_ac3_only": stats.solved_by_ac3_only,
-            "trace": stats.trace,
-        }
-
     def validate_solvable(self, raw_board: list[list[int]]) -> dict:
-        """Validate board constraints AND verify solvability using Backtracking."""
+        """Check rule conflicts and verify solvability via Backtracking."""
         board = Board(raw_board)
         conflicts = board.find_conflicts()
-        formatted_conflicts = [
-            {"first": list(first), "second": list(second)}
-            for first, second in conflicts
-        ]
         if conflicts:
             return {
                 "valid": False,
                 "solvable": False,
-                "conflicts": formatted_conflicts,
+                "conflicts": self._format_conflicts(conflicts),
                 "elapsed_ms": 0.0,
                 "backtracks": 0,
             }
@@ -123,18 +84,26 @@ class SudokuService:
             "backtracks": stats.backtracks,
         }
 
+    def solve(self, raw_board: list[list[int]]) -> dict:
+        board = Board(raw_board)
+        if not board.is_valid():
+            return self._solve_payload("invalid", None, SolveStats())
+
+        solution, stats = SudokuSolver().solve_with_stats(CSP(board), record_trace=True)
+        status = "solved" if solution is not None else "unsolvable"
+        return self._solve_payload(status, solution, stats)
+
     def benchmark(self, seed: int | None = None) -> dict:
         """Generate and solve one puzzle per difficulty to compare solve times."""
-        results = []
         gen = PuzzleGenerator()
         solver = SudokuSolver()
+        results = []
+
         for idx, diff in enumerate(["easy", "medium", "expert", "hard", "extreme"]):
             diff_seed = (seed + idx) if seed is not None else None
             puzzle, _ = gen.generate(diff, diff_seed)
-            empty_cells = sum(
-                1 for r in range(Board.SIZE) for c in range(Board.SIZE) if puzzle.is_empty(r, c)
-            )
-            solution, stats = solver.solve_with_stats(CSP(puzzle), record_trace=True)
+            empty_cells = sum(1 for r, c in puzzle.iter_cells() if puzzle.is_empty(r, c))
+            solution, stats = solver.solve_with_stats(CSP(puzzle), record_trace=False)
             results.append({
                 "difficulty": diff,
                 "empty_cells": empty_cells,
@@ -145,16 +114,16 @@ class SudokuService:
                 "ac3_revisions": stats.ac3_revisions,
                 "solved_by_ac3_only": stats.solved_by_ac3_only,
             })
+
         return {"results": results}
 
     def arc_consistency(self, raw_board: list[list[int]]) -> dict:
-        """Final-state AC-3 (no step recording). Used for the report endpoint."""
         board = Board(raw_board)
         if not board.is_valid():
             return {"status": "invalid", "domains": None}
         csp = CSP(board)
         domains = csp.copy_domains()
-        success, _ = SudokuSolver()._ac3(csp, domains)
+        success, _, _ = SudokuSolver()._ac3(csp, domains)
         return {
             "status": "consistent" if success else "inconsistent",
             "domains": CSP.domain_grid(domains),
@@ -162,22 +131,12 @@ class SudokuService:
         }
 
     def arc_consistency_steps(self, raw_board: list[list[int]]) -> dict:
-        """AC-3 with per-revision recording for the step player.
-
-        Returns only steps that actually pruned a domain value; no-op arcs
-        are filtered out because they carry no information for the viewer.
-
-        If the board is already fully solved every domain is already a
-        singleton, so there is nothing to propagate; the status
-        'already_solved' is returned with an empty step list so the frontend
-        can show a clear message instead of an empty player.
-        """
+        """Run AC-3 and return every pruning step for step-by-step visualization."""
         board = Board(raw_board)
         if not board.is_valid():
             return {"status": "invalid", "steps": [], "initial_domains": None}
 
         csp = CSP(board)
-        # Capture initial domains BEFORE running AC-3 (which mutates in-place).
         initial_domains = CSP.domain_grid(csp.copy_domains())
 
         if board.is_complete():
@@ -191,9 +150,8 @@ class SudokuService:
 
         t0 = time.perf_counter()
         domains = csp.copy_domains()
-        success, steps = SudokuSolver()._ac3(csp, domains, record_steps=True)
+        success, steps, total_revisions = SudokuSolver()._ac3(csp, domains, record_steps=True)
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 3)
-        solved_by_ac3_only = success and all(len(v) == 1 for v in domains.values())
 
         return {
             "status": "consistent" if success else "inconsistent",
@@ -201,8 +159,8 @@ class SudokuService:
             "final_domains": CSP.domain_grid(domains),
             "final_board": CSP.domains_to_board(domains).to_list(),
             "elapsed_ms": elapsed_ms,
-            "total_revisions": len(steps),
-            "solved_by_ac3_only": solved_by_ac3_only,
+            "total_revisions": total_revisions,
+            "solved_by_ac3_only": success and all(len(v) == 1 for v in domains.values()),
             "steps": [
                 {
                     "xi": s.xi,
@@ -213,6 +171,25 @@ class SudokuService:
                     "contradiction": s.contradiction,
                 }
                 for s in steps
-                if s.removed
             ],
+        }
+
+    @staticmethod
+    def _format_conflicts(conflicts) -> list[dict]:
+        return [
+            {"first": list(first), "second": list(second)}
+            for first, second in conflicts
+        ]
+
+    @staticmethod
+    def _solve_payload(status: str, solution: Board | None, stats: SolveStats) -> dict:
+        return {
+            "status": status,
+            "solution": solution.to_list() if solution is not None else None,
+            "elapsed_ms": stats.elapsed_ms,
+            "backtracks": stats.backtracks,
+            "guesses": stats.guesses,
+            "ac3_revisions": stats.ac3_revisions,
+            "solved_by_ac3_only": stats.solved_by_ac3_only,
+            "trace": stats.trace,
         }

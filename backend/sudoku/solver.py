@@ -10,18 +10,20 @@ from .csp import CSP
 
 @dataclass
 class AC3Step:
-    """One arc processed during AC-3."""
-    xi: list[int]                                    # [row, col]
-    xj: list[int]                                    # [row, col]
-    removed: list[int]                               # values removed from Xi (empty if none)
-    xi_domain_after: list[int]                       # Xi's domain after revision
-    domains_snapshot: list[list[list[int]]] | None = field(default=None)  # full grid snapshot when something changed
+    """One arc revision (Xi, Xj) recorded during AC-3."""
+
+    xi: list[int]
+    xj: list[int]
+    removed: list[int]
+    xi_domain_after: list[int]
+    domains_snapshot: list[list[list[int]]] | None = field(default=None)
     contradiction: bool = False
 
 
 @dataclass
 class SolveStats:
-    """Execution metrics and optional search trace for Backtracking + AC-3."""
+    """Timing and search metrics for AC-3 + Backtracking."""
+
     elapsed_ms: float = 0.0
     backtracks: int = 0
     guesses: int = 0
@@ -31,6 +33,7 @@ class SolveStats:
 
 
 class SudokuSolver:
+    """Solves a Sudoku CSP using AC-3 constraint propagation and MRV backtracking."""
 
     def solve(self, csp: CSP) -> Board | None:
         solution, _ = self.solve_with_stats(csp, record_trace=False)
@@ -41,7 +44,7 @@ class SudokuSolver:
         csp: CSP,
         record_trace: bool = False,
     ) -> tuple[Board | None, SolveStats]:
-        """Solve *csp* with AC-3 + MRV Backtracking and return (board, stats)."""
+        """Solve the CSP and return (solved_board_or_None, stats)."""
         stats = SolveStats()
         start = time.perf_counter()
 
@@ -59,10 +62,6 @@ class SudokuSolver:
 
         return None, stats
 
-    # --------------------------------------------------
-    # Backtracking
-    # --------------------------------------------------
-
     def _backtrack(
         self,
         csp: CSP,
@@ -71,12 +70,11 @@ class SudokuSolver:
         depth: int = 0,
         record_trace: bool = False,
     ) -> bool:
-
-        consistent, ac3_steps = self._ac3(csp, domains, record_steps=record_trace)
+        """Run AC-3 propagation, then recursively branch on the MRV variable."""
+        consistent, ac3_steps, revisions = self._ac3(csp, domains, record_steps=record_trace)
         if stats is not None:
-            stats.ac3_revisions += len(ac3_steps) if record_trace else 0
+            stats.ac3_revisions += revisions
             if record_trace:
-                # Record cells that became singletons via AC-3 propagation.
                 for step in ac3_steps:
                     if step.removed and len(step.xi_domain_after) == 1 and not step.contradiction:
                         stats.trace.append({
@@ -90,14 +88,11 @@ class SudokuSolver:
             return False
 
         cell = self._select_variable_mrv(domains)
-
-        # All variables are assigned
         if cell is None:
             return True
 
         for value in sorted(domains[cell]):
-
-            new_domains = self._copy_domains(domains)
+            new_domains = {k: v.copy() for k, v in domains.items()}
             new_domains[cell] = {value}
 
             if stats is not None:
@@ -127,51 +122,29 @@ class SudokuSolver:
 
         return False
 
-    # --------------------------------------------------
-    # MRV
-    # --------------------------------------------------
-
     @staticmethod
-    def _select_variable_mrv(
-        domains: dict[Cell, set[int]]
-    ) -> Cell | None:
-
-        unresolved = [
-            cell
-            for cell, domain in domains.items()
-            if len(domain) > 1
-        ]
-
+    def _select_variable_mrv(domains: dict[Cell, set[int]]) -> Cell | None:
+        """Minimum Remaining Values heuristic: pick unassigned cell with smallest domain."""
+        unresolved = [cell for cell, domain in domains.items() if len(domain) > 1]
         if not unresolved:
             return None
-
-        return min(
-            unresolved,
-            key=lambda cell: (len(domains[cell]), cell)
-        )
-
-    # --------------------------------------------------
-    # AC-3
-    # --------------------------------------------------
+        return min(unresolved, key=lambda cell: (len(domains[cell]), cell))
 
     def _ac3(
         self,
         csp: CSP,
         domains: dict[Cell, set[int]],
         record_steps: bool = False,
-    ) -> tuple[bool, list[AC3Step]]:
-        """Run AC-3 on *domains* (mutated in-place).
+    ) -> tuple[bool, list[AC3Step], int]:
+        """Enforce arc consistency on all binary peer arcs (Xi, Xj).
 
-        Returns (consistent, steps).
-        *steps* is always a list; it is populated only when record_steps=True.
+        Returns (is_consistent, recorded_steps, total_revisions).
         """
-
         steps: list[AC3Step] = []
+        revisions = 0
 
-        # An empty domain means a contradiction
-        for values in domains.values():
-            if not values:
-                return False, steps
+        if any(not values for values in domains.values()):
+            return False, steps, revisions
 
         queue = deque(
             (cell, peer)
@@ -180,76 +153,39 @@ class SudokuSolver:
         )
 
         while queue:
-
             Xi, Xj = queue.popleft()
+            revisions += 1
             removed = self._revise(domains, Xi, Xj)
 
+            if not removed:
+                continue
+
+            contradiction = len(domains[Xi]) == 0
             if record_steps:
-                step = AC3Step(
+                steps.append(AC3Step(
                     xi=list(Xi),
                     xj=list(Xj),
                     removed=removed,
                     xi_domain_after=sorted(domains[Xi]),
-                )
+                    domains_snapshot=CSP.domain_grid(domains),
+                    contradiction=contradiction,
+                ))
 
-            if removed:
+            if contradiction:
+                return False, steps, revisions
 
-                if not domains[Xi]:
-                    if record_steps:
-                        step.contradiction = True
-                        step.domains_snapshot = CSP.domain_grid(domains)
-                        steps.append(step)
-                    return False, steps
+            for Xk in csp.peers(Xi):
+                if Xk != Xj:
+                    queue.append((Xk, Xi))
 
-                if record_steps:
-                    step.domains_snapshot = CSP.domain_grid(domains)
-
-                for Xk in csp.peers(Xi):
-                    if Xk != Xj:
-                        queue.append((Xk, Xi))
-
-            if record_steps:
-                steps.append(step)
-
-        return True, steps
-
-    # --------------------------------------------------
-    # Revise
-    # --------------------------------------------------
+        return True, steps, revisions
 
     @staticmethod
-    def _revise(
-        domains: dict[Cell, set[int]],
-        Xi: Cell,
-        Xj: Cell
-    ) -> list[int]:
-        """Remove values from Xi that have no support in Xj.
-
-        Returns the sorted list of values actually removed (empty if none).
-        """
-
+    def _revise(domains: dict[Cell, set[int]], Xi: Cell, Xj: Cell) -> list[int]:
+        """Remove values from D(Xi) that have no consistent value in D(Xj)."""
         removed: list[int] = []
-
         for x in list(domains[Xi]):
-            # x has no support in Xj if every value in Xj equals x
-            # (meaning Xj can never take a value different from x, so the
-            # constraint Xi != Xj would be violated for every assignment)
             if all(x == y for y in domains[Xj]):
                 domains[Xi].discard(x)
                 removed.append(x)
-
         return sorted(removed)
-
-    # --------------------------------------------------
-    # Copy domains
-    # --------------------------------------------------
-
-    @staticmethod
-    def _copy_domains(
-        domains: dict[Cell, set[int]]
-    ) -> dict[Cell, set[int]]:
-
-        return {
-            cell: values.copy()
-            for cell, values in domains.items()
-        }

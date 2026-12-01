@@ -18,8 +18,8 @@ export class SudokuService {
 
   constructor(private http: HttpClient) {}
 
-  getPreset(): Observable<{ board: number[][] }> {
-    return this.http.get<{ board: number[][] }>(`${this.base}/preset`);
+  getPreset(): Observable<{ board: number[][]; solution: number[][] | null }> {
+    return this.http.get<{ board: number[][]; solution: number[][] | null }>(`${this.base}/preset`);
   }
 
   generate(difficulty: Difficulty, seed?: number): Observable<GenerateResponse> {

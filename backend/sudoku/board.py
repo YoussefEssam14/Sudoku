@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from typing import Iterable, TypeAlias
 
-
 Cell: TypeAlias = tuple[int, int]
-
 
 class Board:
     SIZE = 9
@@ -27,10 +25,6 @@ class Board:
 
         self._grid = rows
 
-    # --------------------------------------------------
-    # Construction
-    # --------------------------------------------------
-
     @classmethod
     def empty(cls) -> Board:
         return cls([
@@ -41,10 +35,6 @@ class Board:
     @classmethod
     def from_rows(cls, rows: Iterable[Iterable[int]]) -> Board:
         return cls(rows)
-
-    # --------------------------------------------------
-    # Basic utilities
-    # --------------------------------------------------
 
     def to_list(self) -> list[list[int]]:
         return [row.copy() for row in self._grid]
@@ -65,10 +55,6 @@ class Board:
     def is_empty(self, row: int, col: int) -> bool:
         return self.value_at(row, col) == self.EMPTY
 
-    # --------------------------------------------------
-    # Validation
-    # --------------------------------------------------
-
     def _check_value(self, value: int) -> None:
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(f"Value {value} is not an integer.")
@@ -87,10 +73,6 @@ class Board:
         if not 0 <= index < self.SIZE:
             raise ValueError(f"{name} {index} is out of bounds.")
 
-    # --------------------------------------------------
-    # Iteration
-    # --------------------------------------------------
-
     def iter_cells(self) -> Iterable[Cell]:
         for row in range(self.SIZE):
             for col in range(self.SIZE):
@@ -102,10 +84,6 @@ class Board:
                 return row, col
 
         return None
-
-    # --------------------------------------------------
-    # Rows, columns, and boxes
-    # --------------------------------------------------
 
     def get_row(self, row: int) -> tuple[int, ...]:
         self._check_index(row, "Row")
@@ -130,10 +108,6 @@ class Board:
             for r in range(start_row, start_row + self.BOX_SIZE)
             for c in range(start_col, start_col + self.BOX_SIZE)
         )
-
-    # --------------------------------------------------
-    # Sudoku constraints
-    # --------------------------------------------------
 
     def get_peers(self, row: int, col: int) -> frozenset[Cell]:
         self._check_cell(row, col)
@@ -174,10 +148,6 @@ class Board:
         }
 
         return self.DIGITS - used
-
-    # --------------------------------------------------
-    # Board validation
-    # --------------------------------------------------
 
     def find_conflicts(self) -> list[tuple[Cell, Cell]]:
         conflicts = set()

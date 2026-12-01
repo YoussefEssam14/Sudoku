@@ -17,7 +17,7 @@ def call_service(operation, *args):
 
 @router.get("/preset")
 def get_preset():
-    return {"board": service.preset()}
+    return call_service(service.preset)
 
 
 @router.post("/validate")

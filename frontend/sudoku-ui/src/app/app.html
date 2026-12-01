@@ -11,28 +11,13 @@
     </div>
 
     <nav class="nav-tabs" aria-label="Application Modes">
-      <button
-        type="button"
-        class="nav-tab"
-        [class.active]="mode() === 'play'"
-        (click)="setMode('play')"
-      >
+      <button type="button" class="nav-tab" [class.active]="mode() === 'play'" (click)="setMode('play')">
         Play &amp; AI Solve
       </button>
-      <button
-        type="button"
-        class="nav-tab"
-        [class.active]="mode() === 'custom'"
-        (click)="setMode('custom')"
-      >
+      <button type="button" class="nav-tab" [class.active]="mode() === 'custom'" (click)="setMode('custom')">
         Custom Board
       </button>
-      <button
-        type="button"
-        class="nav-tab"
-        [class.active]="mode() === 'benchmark'"
-        (click)="setMode('benchmark')"
-      >
+      <button type="button" class="nav-tab" [class.active]="mode() === 'benchmark'" (click)="setMode('benchmark')">
         Benchmarks
       </button>
     </nav>
@@ -53,15 +38,15 @@
     }
   </div>
 </header>
-<main class="main-wrap">
 
+<main class="main-wrap">
   @if (mode() !== 'benchmark') {
     @if (mode() === 'custom') {
       <section class="custom-bar">
         <div class="custom-bar-row">
           <div class="custom-title-wrap">
             <h2>Custom Board Input (Mode 2)</h2>
-            <p>Click any cell to type 1–9, or paste an 81-character puzzle string. Conflicts are flagged live.</p>
+            <p>Click any cell to type 1-9, or paste an 81-character puzzle string. Conflicts are flagged live.</p>
           </div>
           <div class="custom-import-group">
             <input
@@ -90,14 +75,13 @@
         }
       </section>
     }
+
     <div class="game-layout">
       <section class="board-column">
         <div class="game-info-bar">
           <div class="info-item">
             <span class="info-label">{{ mode() === 'play' ? 'Difficulty:' : 'Mode:' }}</span>
-            <span class="info-val">
-              {{ mode() === 'play' ? (difficulty() | titlecase) : 'Custom Input' }}
-            </span>
+            <span class="info-val">{{ mode() === 'play' ? (difficulty() | titlecase) : 'Custom Input' }}</span>
           </div>
 
           <div class="info-item">
@@ -118,21 +102,17 @@
                 class="pause-btn"
                 (click)="togglePause()"
                 [attr.aria-label]="paused() ? 'Resume game' : 'Pause game'"
-                title="{{ paused() ? 'Resume' : 'Pause' }}"
               >
                 @if (paused()) {
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                    <path d="M8 5v14l11-7z"/>
-                  </svg>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 } @else {
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                    <path d="M6 5h4v14H6zm8 0h4v14h-4z"/>
-                  </svg>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
                 }
               </button>
             </div>
           }
         </div>
+
         <div class="board-container">
           <div class="sudoku-grid" role="grid" aria-label="9 by 9 Sudoku grid">
             @for (row of range9; track row) {
@@ -153,7 +133,7 @@
                   [class.is-solve-active]="activeSolveCell()?.[0] === row && activeSolveCell()?.[1] === col"
                   [class.is-solve-backtrack]="activeSolveCell()?.[0] === row && activeSolveCell()?.[1] === col && activeSolveType() === 'backtrack'"
                   (click)="selectCell(row, col)"
-                  [attr.aria-label]="'Row ' + (row + 1) + ' Column ' + (col + 1) + (board()[row][col] ? ' Value ' + board()[row][col] : ' Empty')"
+                  [attr.aria-label]="'Row ' + (row + 1) + ' Column ' + (col + 1)"
                 >
                   @if (ac3Status() !== 'idle' && !given()[row][col]) {
                     @if (domainAt(row, col).length === 1 && !isXi(row, col)) {
@@ -186,6 +166,7 @@
               }
             }
           </div>
+
           @if (paused()) {
             <div class="board-overlay">
               <div class="overlay-card">
@@ -194,9 +175,10 @@
               </div>
             </div>
           }
+
           @if (won()) {
             <div class="board-overlay">
-              <div class="overlay-card victory">
+              <div class="overlay-card">
                 <div class="victory-badge">Puzzle Solved!</div>
                 <h3>Well Done</h3>
                 <div class="victory-stats">
@@ -211,22 +193,22 @@
         </div>
 
         @if (statusMsg()) {
-          <div class="status-toast" [class.is-error]="statusIsError()">
-            {{ statusMsg() }}
-          </div>
+          <div class="status-toast" [class.is-error]="statusIsError()">{{ statusMsg() }}</div>
         }
       </section>
+
       <aside class="controls-column">
         @if (mode() === 'play') {
           <div class="top-cta-row">
             <button type="button" class="btn-primary new-game-btn" (click)="newGame()" [disabled]="loading()">
               New Game
             </button>
-            <button type="button" class="btn-secondary preset-btn" (click)="loadPreset()" [disabled]="loading()">
+            <button type="button" class="btn-secondary" (click)="loadPreset()" [disabled]="loading()">
               Preset
             </button>
           </div>
         }
+
         <div class="action-buttons-row">
           <button type="button" class="circle-action" (click)="undo()" [disabled]="!canUndo() || paused() || solving()">
             <span class="circle-icon">
@@ -267,6 +249,7 @@
             </button>
           }
         </div>
+
         <div class="numpad" aria-label="Number pad">
           @for (d of digits; track d) {
             <button
@@ -283,6 +266,7 @@
             </button>
           }
         </div>
+
         <div class="ai-card">
           <div class="ai-card-header">
             <span class="ai-title">AI CSP Agent</span>
@@ -320,161 +304,40 @@
 
           @if (solveStats(); as st) {
             <div class="solve-metrics">
-              <div class="metric">
-                <span>Time</span>
-                <strong>{{ st.elapsed_ms }} ms</strong>
-              </div>
-              <div class="metric">
-                <span>Backtracks</span>
-                <strong>{{ st.backtracks }}</strong>
-              </div>
-              <div class="metric">
-                <span>AC-3 Only?</span>
-                <strong>{{ st.solved_by_ac3_only ? 'Yes' : 'No' }}</strong>
-              </div>
+              <div class="metric"><span>Time</span><strong>{{ st.elapsed_ms }} ms</strong></div>
+              <div class="metric"><span>Backtracks</span><strong>{{ st.backtracks }}</strong></div>
+              <div class="metric"><span>AC-3 Only?</span><strong>{{ st.solved_by_ac3_only ? 'Yes' : 'No' }}</strong></div>
             </div>
           }
         </div>
-
       </aside>
     </div>
+
     @if (ac3Status() !== 'idle') {
-      <section class="ac3-drawer">
-        <div class="ac3-drawer-header">
-          <div>
-            <h3>Arc Consistency (AC-3) Visualizer</h3>
-            <p class="ac3-summary">{{ ac3Msg() }}</p>
-          </div>
-          <div class="ac3-header-actions">
-            @if (ac3FinalBoard() && ac3Steps().length > 0) {
-              <button type="button" class="btn-outline" (click)="applyAC3ToBoard()">
-                Apply Singletons to Board
-              </button>
-            }
-            <button type="button" class="btn-outline" (click)="resetAC3()">Close AC-3</button>
-          </div>
-        </div>
-
-        @if (ac3Steps().length > 0) {
-          <div class="ac3-controls-bar">
-            <div class="ac3-transport">
-              <button type="button" class="btn-sm" (click)="stepAC3Back()" [disabled]="currentStepIdx() < 0">
-                Prev
-              </button>
-              <button type="button" class="btn-sm primary" (click)="toggleAC3Play()">
-                {{ ac3Status() === 'playing' ? 'Pause' : 'Play' }}
-              </button>
-              <button
-                type="button"
-                class="btn-sm"
-                (click)="stepAC3Forward()"
-                [disabled]="currentStepIdx() >= ac3Steps().length - 1"
-              >
-                Next
-              </button>
-            </div>
-
-            <div class="ac3-progress-wrap">
-              <div class="ac3-progress-track">
-                <div class="ac3-progress-fill" [style.width.%]="progressPct()"></div>
-              </div>
-              <span class="ac3-counter">
-                Step {{ currentStepIdx() + 1 }} / {{ ac3Steps().length }}
-              </span>
-            </div>
-
-            <label class="speed-select">
-              Speed
-              <select [ngModel]="playSpeed()" (ngModelChange)="setPlaySpeed(+$event)">
-                <option [ngValue]="800">Slow</option>
-                <option [ngValue]="350">Normal</option>
-                <option [ngValue]="120">Fast</option>
-                <option [ngValue]="30">Turbo</option>
-              </select>
-            </label>
-          </div>
-
-          @if (currentStep(); as st) {
-            <div class="current-arc-box">
-              <span class="arc-pill xi">Xi: R{{ st.xi[0] + 1 }}C{{ st.xi[1] + 1 }}</span>
-              <span class="arc-arrow">&rarr;</span>
-              <span class="arc-pill xj">Xj: R{{ st.xj[0] + 1 }}C{{ st.xj[1] + 1 }}</span>
-              <span class="arc-detail">
-                Removed <strong>{{ '{' + st.removed.join(', ') + '}' }}</strong> from D(Xi).
-                Remaining: <strong>{{ '{' + st.xi_domain_after.join(', ') + '}' }}</strong>
-                @if (st.xi_domain_after.length === 1) {
-                  <span class="singleton-tag">Singleton!</span>
-                }
-              </span>
-            </div>
-          }
-          <div class="ac3-log">
-            @for (s of ac3Steps(); track $index) {
-              <button
-                type="button"
-                class="ac3-log-item"
-                [class.active]="$index === currentStepIdx()"
-                [class.is-singleton]="s.xi_domain_after.length === 1"
-                (click)="jumpToAC3Step($index)"
-              >
-                <span class="log-idx">#{{ $index + 1 }}</span>
-                <span class="log-arc">
-                  (R{{ s.xi[0] + 1 }}C{{ s.xi[1] + 1 }}, R{{ s.xj[0] + 1 }}C{{ s.xj[1] + 1 }})
-                </span>
-                <span class="log-removed">-{{ s.removed.join(',') }}</span>
-                <span class="log-after">&rarr; {{ '{' + s.xi_domain_after.join(',') + '}' }}</span>
-              </button>
-            }
-          </div>
-        }
-      </section>
+      <app-ac3-panel
+        [message]="ac3Msg()"
+        [steps]="ac3Steps()"
+        [currentStepIdx]="currentStepIdx()"
+        [currentStep]="currentStep()"
+        [isPlaying]="ac3Status() === 'playing'"
+        [playSpeed]="playSpeed()"
+        [canApply]="!!(ac3FinalBoard() && ac3Steps().length > 0)"
+        (togglePlay)="toggleAC3Play()"
+        (stepBack)="stepAC3Back()"
+        (stepForward)="stepAC3Forward()"
+        (jumpToStep)="jumpToAC3Step($event)"
+        (speedChange)="setPlaySpeed($event)"
+        (applyToBoard)="applyAC3ToBoard()"
+        (closePanel)="resetAC3()"
+      />
     }
   }
+
   @if (mode() === 'benchmark') {
-    <section class="benchmark-card">
-      <div class="benchmark-header">
-        <div>
-          <h2>Difficulty &amp; Performance Comparison</h2>
-          <p>Generates random solvable puzzles via Backtracking and measures AC-3 + MRV Backtracking solve time.</p>
-        </div>
-        <button type="button" class="btn-primary" (click)="runBenchmark()" [disabled]="benchmarkLoading()">
-          {{ benchmarkLoading() ? 'Running...' : 'Run Benchmark' }}
-        </button>
-      </div>
-
-      @if (benchmarkRows().length > 0) {
-        <table class="benchmark-table">
-          <thead>
-            <tr>
-              <th>Difficulty</th>
-              <th>Empty Cells</th>
-              <th>Solve Time</th>
-              <th>Guesses</th>
-              <th>Backtracks</th>
-              <th>AC-3 Revisions</th>
-              <th>Solved by AC-3 Only</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of benchmarkRows(); track row.difficulty) {
-              <tr>
-                <td><strong>{{ row.difficulty | titlecase }}</strong></td>
-                <td>{{ row.empty_cells }}</td>
-                <td>{{ row.elapsed_ms }} ms</td>
-                <td>{{ row.guesses }}</td>
-                <td>{{ row.backtracks }}</td>
-                <td>{{ row.ac3_revisions }}</td>
-                <td>
-                  <span class="badge" [class.badge-yes]="row.solved_by_ac3_only">
-                    {{ row.solved_by_ac3_only ? 'Yes' : 'No (Needed BT)' }}
-                  </span>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-    </section>
+    <app-benchmark-panel
+      [rows]="benchmarkRows()"
+      [loading]="benchmarkLoading()"
+      (run)="runBenchmark()"
+    />
   }
-
 </main>
