@@ -21,6 +21,18 @@ class AC3Step:
 
 
 @dataclass
+class SolveTraceStep:
+    """One step in the animated solve trace."""
+
+    cell: list[int]
+    value: int
+    type: str  # 'ac3_assign' | 'guess' | 'backtrack'
+    # Optional AC-3 arc information for drawing arcs
+    xi: list[int] | None = None
+    xj: list[int] | None = None
+
+
+@dataclass
 class SolveStats:
     """Timing and search metrics for AC-3 + Backtracking."""
 
@@ -29,7 +41,7 @@ class SolveStats:
     guesses: int = 0
     ac3_revisions: int = 0
     solved_by_ac3_only: bool = False
-    trace: list[dict] = field(default_factory=list)
+    trace: list[SolveTraceStep] = field(default_factory=list)
 
 
 class SudokuSolver:
@@ -77,12 +89,15 @@ class SudokuSolver:
             if record_trace:
                 for step in ac3_steps:
                     if step.removed and len(step.xi_domain_after) == 1 and not step.contradiction:
-                        stats.trace.append({
-                            "type": "ac3_assign",
-                            "cell": step.xi,
-                            "value": step.xi_domain_after[0],
-                            "depth": depth,
-                        })
+                        stats.trace.append(
+                            SolveTraceStep(
+                                cell=[step.xi[0], step.xi[1]],
+                                value=step.xi_domain_after[0],
+                                type="ac3_assign",
+                                xi=step.xi,
+                                xj=step.xj,
+                            )
+                        )
 
         if not consistent:
             return False
@@ -98,12 +113,13 @@ class SudokuSolver:
             if stats is not None:
                 stats.guesses += 1
                 if record_trace:
-                    stats.trace.append({
-                        "type": "guess",
-                        "cell": [cell[0], cell[1]],
-                        "value": value,
-                        "depth": depth + 1,
-                    })
+                    stats.trace.append(
+                        SolveTraceStep(
+                            cell=[cell[0], cell[1]],
+                            value=value,
+                            type="guess",
+                        )
+                    )
 
             if self._backtrack(csp, new_domains, stats, depth + 1, record_trace):
                 domains.clear()
@@ -113,12 +129,13 @@ class SudokuSolver:
             if stats is not None:
                 stats.backtracks += 1
                 if record_trace:
-                    stats.trace.append({
-                        "type": "backtrack",
-                        "cell": [cell[0], cell[1]],
-                        "value": value,
-                        "depth": depth + 1,
-                    })
+                    stats.trace.append(
+                        SolveTraceStep(
+                            cell=[cell[0], cell[1]],
+                            value=value,
+                            type="backtrack",
+                        )
+                    )
 
         return False
 

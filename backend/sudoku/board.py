@@ -4,6 +4,9 @@ from typing import Iterable, TypeAlias
 
 Cell: TypeAlias = tuple[int, int]
 
+# Bitmask: bit i (0-indexed) represents value i+1. 9 bits (0x1FF) for values 1-9.
+BIT_MASK_ALL = 0x1FF  # 111111111 in binary
+
 class Board:
     SIZE = 9
     EMPTY = 0
@@ -24,6 +27,11 @@ class Board:
                 self._check_value(value)
 
         self._grid = rows
+        # Bitboard internal representation: track used values per row/col/box
+        self._row_bits: list[int] = [0] * self.SIZE
+        self._col_bits: list[int] = [0] * self.SIZE
+        self._box_bits: list[int] = [0] * self.SIZE
+        self._update_bitboards()
 
     @classmethod
     def empty(cls) -> Board:
@@ -51,6 +59,7 @@ class Board:
         self._check_value(value)
 
         self._grid[row][col] = value
+        self._update_bitboards_after_set(row, col, value)
 
     def is_empty(self, row: int, col: int) -> bool:
         return self.value_at(row, col) == self.EMPTY
@@ -64,6 +73,7 @@ class Board:
 
     def _check_cell(self, row: int, col: int) -> None:
         self._check_index(row, "Row")
+
         self._check_index(col, "Column")
 
     def _check_index(self, index: int, name: str) -> None:
@@ -135,19 +145,48 @@ class Board:
 
         return frozenset(peers)
 
+    # ----- Bitboard helpers -----
+
+    def _box_index(self, row: int, col: int) -> int:
+        """Return 0..8 for the 3x3 box containing (row, col)."""
+        return (row // self.BOX_SIZE) * 3 + (col // self.BOX_SIZE)
+
+    def _update_bitboards(self) -> None:
+        """Recompute row_bits, col_bits, box_bits from _grid."""
+        self._row_bits = [0] * self.SIZE
+        self._col_bits = [0] * self.SIZE
+        self._box_bits = [0] * self.SIZE
+        for r in range(self.SIZE):
+            for c in range(self.SIZE):
+                v = self._grid[r][c]
+                if v != self.EMPTY:
+                    bit = 1 << (v - 1)
+                    self._row_bits[r] |= bit
+                    self._col_bits[c] |= bit
+                    self._box_bits[self._box_index(r, c)] |= bit
+
+    def _update_bitboards_after_set(self, row: int, col: int, value: int) -> None:
+        """Update bitboards after a single cell value change."""
+        # Recompute bitboards from scratch for correctness
+        self._update_bitboards()
+
     def candidates_for(self, row: int, col: int) -> frozenset[int]:
         self._check_cell(row, col)
 
         if not self.is_empty(row, col):
             return frozenset()
 
-        used = {
-            self.value_at(r, c)
-            for r, c in self.get_peers(row, col)
-            if not self.is_empty(r, c)
-        }
-
-        return self.DIGITS - used
+        # Use bitboards to compute candidates
+        box = self._box_index(row, col)
+        used = self._row_bits[row] | self._col_bits[col] | self._box_bits[box]
+        # Available values are bits not in used mask
+        available = BIT_MASK_ALL & ~used
+        # Convert bits to values
+        result: set[int] = set()
+        for v in range(1, self.SIZE + 1):
+            if available & (1 << (v - 1)):
+                result.add(v)
+        return frozenset(result)
 
     def find_conflicts(self) -> list[tuple[Cell, Cell]]:
         conflicts = set()
