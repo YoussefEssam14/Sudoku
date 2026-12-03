@@ -31,7 +31,7 @@ class Board:
         self._row_bits: list[int] = [0] * self.SIZE
         self._col_bits: list[int] = [0] * self.SIZE
         self._box_bits: list[int] = [0] * self.SIZE
-        self._update_bitboards()
+        self._update_bitboards_from_grid()
 
     @classmethod
     def empty(cls) -> Board:
@@ -55,11 +55,13 @@ class Board:
         return self._grid[row][col]
 
     def set_value(self, row: int, col: int, value: int) -> None:
+        """Set a cell value with incremental bitboard update."""
         self._check_cell(row, col)
         self._check_value(value)
 
+        old = self._grid[row][col]
         self._grid[row][col] = value
-        self._update_bitboards_after_set(row, col, value)
+        self._update_bitboards_after_set(row, col, old, value)
 
     def is_empty(self, row: int, col: int) -> bool:
         return self.value_at(row, col) == self.EMPTY
@@ -145,14 +147,14 @@ class Board:
 
         return frozenset(peers)
 
-    # ----- Bitboard helpers -----
+    # ----- Bitboard Helpers -----
 
     def _box_index(self, row: int, col: int) -> int:
         """Return 0..8 for the 3x3 box containing (row, col)."""
         return (row // self.BOX_SIZE) * 3 + (col // self.BOX_SIZE)
 
-    def _update_bitboards(self) -> None:
-        """Recompute row_bits, col_bits, box_bits from _grid."""
+    def _update_bitboards_from_grid(self) -> None:
+        """Recompute row_bits, col_bits, box_bits from _grid (full recompute)."""
         self._row_bits = [0] * self.SIZE
         self._col_bits = [0] * self.SIZE
         self._box_bits = [0] * self.SIZE
@@ -165,10 +167,28 @@ class Board:
                     self._col_bits[c] |= bit
                     self._box_bits[self._box_index(r, c)] |= bit
 
-    def _update_bitboards_after_set(self, row: int, col: int, value: int) -> None:
-        """Update bitboards after a single cell value change."""
-        # Recompute bitboards from scratch for correctness
-        self._update_bitboards()
+    def _update_bitboards_after_set(
+        self, row: int, col: int, old_value: int, new_value: int
+    ) -> None:
+        """Incrementally update bitboards after a single cell value change.
+
+        Removes old value bits and adds new value bits to the affected row, column, and box.
+        """
+        # Remove old value if it was not EMPTY
+        if old_value != self.EMPTY:
+            old_bit = 1 << (old_value - 1)
+            self._row_bits[row] &= ~old_bit
+            self._col_bits[col] &= ~old_bit
+            self._box_bits[self._box_index(row, col)] &= ~old_bit
+
+        # Add new value if it is not EMPTY
+        if new_value != self.EMPTY:
+            new_bit = 1 << (new_value - 1)
+            self._row_bits[row] |= new_bit
+            self._col_bits[col] |= new_bit
+            self._box_bits[self._box_index(row, col)] |= new_bit
+
+    # ----- Candidate Computation -----
 
     def candidates_for(self, row: int, col: int) -> frozenset[int]:
         self._check_cell(row, col)
@@ -187,6 +207,8 @@ class Board:
             if available & (1 << (v - 1)):
                 result.add(v)
         return frozenset(result)
+
+    # ----- Conflict Detection -----
 
     def find_conflicts(self) -> list[tuple[Cell, Cell]]:
         conflicts = set()

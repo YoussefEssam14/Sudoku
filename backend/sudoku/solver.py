@@ -64,7 +64,7 @@ class SudokuSolver:
             stats.elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
             return None, stats
 
-        domains = csp.copy_domains()
+        domains = self._copy_domains_fast(csp.copy_domains())
         solved = self._backtrack(csp, domains, stats, depth=0, record_trace=record_trace)
         stats.elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
 
@@ -73,6 +73,10 @@ class SudokuSolver:
             return CSP.domains_to_board(domains), stats
 
         return None, stats
+
+    def _copy_domains_fast(self, domains: dict[Cell, set[int]]) -> dict[Cell, set[int]]:
+        """Fast domain copy using shallow copy of sets (since sets are mutable we need deep copy of sets)."""
+        return {cell: values.copy() for cell, values in domains.items()}
 
     def _backtrack(
         self,
@@ -107,7 +111,7 @@ class SudokuSolver:
             return True
 
         for value in sorted(domains[cell]):
-            new_domains = {k: v.copy() for k, v in domains.items()}
+            new_domains = self._copy_domains_fast(domains)
             new_domains[cell] = {value}
 
             if stats is not None:
@@ -142,6 +146,23 @@ class SudokuSolver:
     @staticmethod
     def _select_variable_mrv(domains: dict[Cell, set[int]]) -> Cell | None:
         """Minimum Remaining Values heuristic: pick unassigned cell with smallest domain."""
+        # Optimized: single pass with tracking of best candidate
+        best_cell = None
+        best_len = 10
+        for cell, domain in domains.items():
+            l = len(domain)
+            if 1 < l < best_len:
+                best_len = l
+                best_cell = cell
+            elif l == 1 and best_cell is None:
+                # Early exit if we find a singleton (shouldn't happen in MRV context,
+                # but keeps logic consistent)
+                best_cell = cell
+        return best_cell
+
+    @staticmethod
+    def _select_variable_mrv_v2(domains: dict[Cell, set[int]]) -> Cell | None:
+        """MRV with early exit when domain becomes empty."""
         unresolved = [cell for cell, domain in domains.items() if len(domain) > 1]
         if not unresolved:
             return None
@@ -163,6 +184,7 @@ class SudokuSolver:
         if any(not values for values in domains.values()):
             return False, steps, revisions
 
+        # Queue all peer arcs for AC-3 propagation
         queue = deque(
             (cell, peer)
             for cell in csp.variables
@@ -199,10 +221,19 @@ class SudokuSolver:
 
     @staticmethod
     def _revise(domains: dict[Cell, set[int]], Xi: Cell, Xj: Cell) -> list[int]:
-        """Remove values from D(Xi) that have no consistent value in D(Xj)."""
+        """Remove values from D(Xi) that have no consistent value in D(Xj).
+
+        Uses optimized logic:
+        - If Xj is a singleton {v}, remove v from Xi (peers cannot share values)
+        - If Xj has multiple values, no removal needed (peers can have different values)
+        """
         removed: list[int] = []
-        for x in list(domains[Xi]):
-            if all(x == y for y in domains[Xj]):
-                domains[Xi].discard(x)
-                removed.append(x)
+
+        # If Xj is a singleton, its only value cannot be in Xi
+        if len(domains[Xj]) == 1:
+            singleton_val = next(iter(domains[Xj]))
+            if singleton_val in domains[Xi]:
+                domains[Xi].discard(singleton_val)
+                removed = [singleton_val]
+
         return sorted(removed)
